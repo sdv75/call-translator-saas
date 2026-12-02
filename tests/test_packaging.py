@@ -48,6 +48,9 @@ class PackagingTests(unittest.TestCase):
             output = root/'staged'
             self.assertTrue((output/'extension/offscreen.js').is_file())
             self.assertTrue((output/'extension/licenses/legacy-MIT.txt').is_file())
+            self.assertEqual((output/'extension/icons/logo.svg').read_bytes(), (ROOT/'server/static/logo.svg').read_bytes())
+            for size in (16, 32, 48, 128):
+                self.assertTrue((output/f'extension/icons/icon-{size}.png').read_bytes().startswith(b'\x89PNG\r\n\x1a\n'))
             self.assertEqual((output/'licenses/python/example.dist-info/licenses/LICENSE').read_text(), 'Dependency notice fixture')
             self.assertFalse(any(path.name.startswith('test-') or path.name == '.env' for path in output.rglob('*')))
             host = json.loads((output/'native-host.json').read_text(encoding='utf-8'))

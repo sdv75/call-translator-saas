@@ -1,5 +1,5 @@
 'use strict';
-importScripts('service-config.js','language-library.js', 'protocol.js', 'native-client.js', 'journal.js', 'transcript-format.js','transcript-files.js','call-controller.js');
+importScripts('service-config.js','ui-copy.js','i18n.js','language-library.js', 'protocol.js', 'native-client.js', 'journal.js', 'transcript-format.js','transcript-files.js','call-controller.js');
 chrome.storage.local.setAccessLevel({accessLevel: 'TRUSTED_CONTEXTS'});
 const localVoice = new LocalVoiceClient(chrome.runtime);
 CTTranscriptFiles.configure(localVoice);
@@ -29,10 +29,32 @@ async function catalog() {
   return api(CTService.url, '/api/voices?scope=all');
 }
 
+const validUILanguage = language => ['uk', 'ru', 'en'].includes(language);
+async function saveUILanguage(language) {
+  if (!validUILanguage(language)) return;
+  if ((await chrome.storage.local.get('uiLanguage')).uiLanguage !== language) await chrome.storage.local.set({uiLanguage:language});
+}
+function isCabinet(url) {
+  try { const page=new URL(url); return page.origin+page.pathname === CTService.url+'/account'; }
+  catch { return false; }
+}
+async function cabinetLanguage() {
+  if (!chrome.tabs.query || !chrome.scripting?.executeScript) return null;
+  try {
+    const tabs=(await chrome.tabs.query({url:CTService.url+'/account*'})).filter(tab=>isCabinet(tab.url));
+    tabs.sort((a,b)=>(b.lastAccessed||0)-(a.lastAccessed||0));
+    if (!tabs.length) return null;
+    const [{result}]=await chrome.scripting.executeScript({target:{tabId:tabs[0].id},func:()=>document.documentElement.lang});
+    return validUILanguage(result) ? result : null;
+  } catch { return null; }
+}
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if(message.target==='offscreen' || sender.id!==chrome.runtime.id) return false;
   (async () => {
     await recovering;
+    if (message.type==='ui-language' && isCabinet(sender.url) && validUILanguage(message.language)) {
+      await saveUILanguage(message.language); return {ok:true};
+    }
     const viewer=sender.url===chrome.runtime.getURL('transcript.html');
     const popup=['popup.html','conversation.html'].some(file=>sender.url===chrome.runtime.getURL(file));
     if(!viewer && !popup) {
@@ -80,17 +102,24 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     }
     if(message.type==='open-conversation'){await chrome.windows.create({url:chrome.runtime.getURL('conversation.html'),type:'popup',width:1000,height:800});return {ok:true};}
     if (message.type === 'state') {
-      const {service, credential} = await chrome.storage.local.get(['service', 'credential']);
-      if (service !== CTService.url || !credential) return {connected: false};
+      const {service, credential, uiLanguage} = await chrome.storage.local.get(['service', 'credential', 'uiLanguage']);
+      const websiteLanguage=await cabinetLanguage();
+      if (service !== CTService.url || !credential) {
+        const language=websiteLanguage||(validUILanguage(uiLanguage)?uiLanguage:'uk');
+        await saveUILanguage(language); return {connected:false,ui_language:language};
+      }
       const account = await api(CTService.url, '/api/account', {headers: {Authorization: 'Bearer '+credential}});
-      return {connected: true, balance_ms: account.balance_ms, active_call: Boolean(account.active_call)};
+      const language=websiteLanguage||(validUILanguage(account.ui_language)?account.ui_language:validUILanguage(uiLanguage)?uiLanguage:'uk');
+      await saveUILanguage(language);
+      return {connected: true, balance_ms: account.balance_ms, active_call: Boolean(account.active_call),ui_language:language};
     }
     if (message.type === 'pair') {
       const service = CTService.url;
-      if (typeof message.code !== 'string' || !/^[A-Za-z0-9_-]{40,128}$/.test(message.code)) throw Error('Вставьте полный одноразовый код из кабинета.');
+      if (typeof message.code !== 'string' || !/^[A-Za-z0-9_-]{40,128}$/.test(message.code)) throw Error('Вставьте полный одноразовый токен из кабинета.');
       const result = await api(service, '/api/devices/redeem', {method: 'POST',
         headers: {'Content-Type': 'application/json'}, body: JSON.stringify({code: message.code})});
       await chrome.storage.local.set({service, credential: result.access_token, device: result.device_id});
+      await saveUILanguage(result.ui_language);
       return {connected: true};
     }
     if (message.type === 'unlink') {

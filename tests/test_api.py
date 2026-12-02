@@ -9,6 +9,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from server.accounting import Accounting
 from server.app import COOKIE, IDENTITY, OIDC, STORE, create_app
 from server.config import Settings
+from server.oidc import GoogleIdentity
 
 
 class APITests(unittest.IsolatedAsyncioTestCase):
@@ -99,6 +100,23 @@ class APITests(unittest.IsolatedAsyncioTestCase):
         response = await self.request('GET', '/api/calls?account_id='+other)
         self.assertEqual((await response.json())['calls'], [])
 
+    async def test_account_language_follows_cabinet_and_reaches_device(self):
+        other = self.app[STORE].register('other-locale-account')
+        for language in ('en', 'ru', 'uk'):
+            response = await self.request('GET', '/account?lang='+language+'&account_id='+other)
+            self.assertEqual(response.headers['Content-Language'], language)
+            self.assertEqual((await (await self.request('GET','/api/account')).json())['ui_language'], language)
+            self.assertEqual(self.app[STORE].db.execute('SELECT ui_language FROM accounts WHERE id=?',(other,)).fetchone()[0], 'uk')
+        await self.request('GET', '/account?lang=en')
+        code = (await (await self.request('POST','/api/devices/pair')).json())['code']
+        response = await self.client.post('/call-translator-saas/api/devices/redeem', json={'code':code})
+        data = await response.json()
+        self.assertEqual(data['ui_language'],'en')
+        response = await self.client.get('/call-translator-saas/api/account',headers={'Authorization':'Bearer '+data['access_token']})
+        self.assertEqual((await response.json())['ui_language'],'en')
+        await self.request('GET','/account?lang=invalid')
+        self.assertEqual((await (await self.request('GET','/api/account')).json())['ui_language'],'uk')
+
     async def test_calls_disabled_do_not_reserve(self):
         response = await self.request('POST', '/api/calls')
         self.assertEqual(response.status, 503)
@@ -153,7 +171,7 @@ class APITests(unittest.IsolatedAsyncioTestCase):
                                          params={'state': state, 'code': 'test-code'},
                                          cookies={'ct_login': 'wrong'}, allow_redirects=False)
         self.assertEqual(response.status, 401)
-        with patch.object(self.app[OIDC], 'exchange', AsyncMock(return_value='new-verified-google-sub')):
+        with patch.object(self.app[OIDC], 'exchange', AsyncMock(return_value=GoogleIdentity('new-verified-google-sub', 'client@example.com'))):
             response = await self.client.get('/call-translator-saas/auth/google/callback',
                                              params={'state': state, 'code': 'test-code'},
                                              cookies={'ct_login': browser}, allow_redirects=False)

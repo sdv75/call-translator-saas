@@ -1,76 +1,127 @@
-"""Local website rendered by aiohttp, with external scripts and strict CSP."""
+"""Server-rendered, localized pages with safe text-only substitutions."""
 
+import json
+import re
 from html import escape
 
+from .locales import LANGUAGES, messages
+
+
+def table(kind, title, headings, *, note='call_note'):
+    return f'''<section class="panel history-panel" aria-labelledby="{kind}-title">
+      <div class="panel-heading"><h2 id="{kind}-title">{{{{{title}}}}}</h2><span class="subtle">{{{{per_page}}}}</span></div>
+      <p class="subtle">{{{{{note}}}}}</p><div class="table-scroll" tabindex="0" role="region" aria-labelledby="{kind}-title">
+      <table><thead><tr>{''.join('<th scope="col">{{'+h+'}}</th>' for h in headings)}</tr></thead><tbody id="{kind}"></tbody></table></div>
+      <p id="{kind}-status" class="empty-state" role="status">{{{{loading}}}}</p>
+      <button id="{kind}-retry" class="secondary small" hidden>{{{{retry}}}}</button>
+      <div class="pagination"><span id="{kind}-page" class="subtle"></span><div>
+      <button id="{kind}-prev" class="secondary small" disabled aria-label="{{{{{title}}}}}: {{{{previous}}}}">← {{{{previous}}}}</button>
+      <button id="{kind}-next" class="secondary small" disabled aria-label="{{{{{title}}}}}: {{{{next}}}}">{{{{next}}}} →</button></div></div></section>'''
+
+
+def history_table(kind, title, *, all_clients=False):
+    headings = (['client'] if all_clients else []) + (['date', 'time', 'duration', 'speech', 'spent']
+        if kind.endswith('calls') else ['date', 'topups', 'credited', 'amount', 'status'])
+    return table(kind, title, headings, note='call_note' if kind.endswith('calls') else 'topup_note')
+
+
+QUICK_STEPS = '''<ol class="quick-steps">
+    <li><span class="step-index">01</span><span class="step-time">{{time_short}}</span><h3>{{step_login}}</h3><p>{{step_login_text}}</p></li>
+    <li><span class="step-index">02</span><span class="step-time">{{time_install}}</span><h3>{{step_install}}</h3><p>{{step_install_text}}</p></li>
+    <li><span class="step-index">03</span><span class="step-time">{{time_setup}}</span><h3>{{step_setup}}</h3><p>{{step_setup_text}}</p></li>
+    <li><span class="step-index">04</span><span class="step-time">{{time_short}}</span><h3>{{step_call}}</h3><p>{{step_call_text}}</p></li></ol>'''
+
+
+def summary_cards(prefix, fields):
+    return '<div class="owner-summary">' + ''.join(
+        f'<article><span>{{{{{label}}}}}</span><strong id="{prefix}-{field}">—</strong></article>'
+        for field, label in fields) + '</div>'
+
+
 PAGES = {
-    '/': ('Перевод разговора, в вашем темпе.', '''
-      <p class="eyebrow">WINDOWS · CHROME · GOOGLE MEET</p>
-      <h1>Говорите на своём языке.<br><span>Слушайте друг друга.</span></h1>
-      <p class="lead">Двусторонний перевод звонков с озвучкой на вашем компьютере. Без аудиодрайверов. Один на один или в группе с двумя общими языками.</p>
-      <div class="actions"><a class="button" href="{base}/account">Открыть кабинет →</a><a class="button secondary" href="{base}/install">Как это работает</a></div>
-      <div class="cards"><article><span class="number">05:00</span><h2>Попробовать бесплатно</h2><p>300 секунд речи однократно после Google-входа. Без карты и срока действия.</p></article>
-      <article><span class="number">00:00</span><h2>Паузы бесплатны</h2><p>Баланс расходует речь. Одновременная речь в двух направлениях учитывается один раз.</p></article>
-      <article><span class="number">На вашем ПК</span><h2>Локальная озвучка</h2><p>Распознавание и перевод работают через сервер. Стенограммы остаются на вашем устройстве.</p></article></div>
-      <aside>Версия в разработке. Живые звонки и установка ещё проходят проверку; продажи не открыты.</aside>'''),
-    '/account': ('Ваш кабинет', '''
-      <p class="eyebrow">ВАШ АККАУНТ</p><h1>Всё для следующего разговора.</h1>
-      <p id="account-status" role="status">Проверяем состояние аккаунта…</p>
-      <div id="signed-out" hidden><p>Войдите через Google. После первого входа вы получите 5 минут речи бесплатно.</p><a class="button" id="google-login" href="{base}/auth/google">Войти через Google</a></div>
-      <section id="signed-in" hidden><div class="balance-card"><p>Остаток времени речи</p><strong id="balance">—</strong><p id="active-call">Нет активного звонка</p></div>
-      <p><a id="installer-download" class="button" href="{base}/download/setup" hidden>Скачать установщик Windows</a></p>
-      <div class="cards"><article><h2>Подключить расширение</h2><p>Создайте одноразовый код и вставьте его в расширение на своём компьютере. Код действует 5 минут.</p><button id="pair-device">Создать код</button><output id="pair-code" class="code" hidden></output><button id="copy-code" class="secondary" hidden>Скопировать</button></article>
-      <article><h2>Ваши устройства</h2><ul id="devices" class="rows"></ul></article></div>
-      <section><h2>История звонков</h2><p>Здесь сохраняется только статистика использования, без содержания разговора.</p><ul id="history" class="rows"></ul></section>
-      <button id="logout" class="secondary">Выйти</button></section>'''),
-    '/install': ('Установка и совместимость', '''
-      <p class="eyebrow">ПОДГОТОВКА К ЗВОНКУ</p><h1>Ваш компьютер. Ваш голос.</h1>
-      <p class="lead">Первая версия рассчитана на Windows, Chrome и Google Meet. Для работы нужны наушники и подключение к интернету.</p>
-      <ol class="steps"><li><h2>Скачайте программу озвучки</h2><p>Откройте личный кабинет и нажмите «Войти через Google». После входа нажмите «Скачать установщик Windows». Запустите CallTranslatorSetup.exe и завершите установку. Эта программа будет читать перевод вслух. Перед обновлением завершите перевод и закройте Chrome.</p></li>
-      <li><h2>Добавьте расширение в Chrome</h2><p>После установки откроется подробная инструкция. В Chrome откройте chrome://extensions, включите «Режим разработчика» и нажмите «Загрузить распакованное расширение». Выберите папку extension в установленном Call Translator. Если расширение уже было загружено, нажмите кнопку перезагрузки на его карточке.</p></li>
-      <li><h2>Подключите аккаунт</h2><p>В Chrome нажмите значок пазла и выберите Call Translator. В кабинете сервиса нажмите «Создать код», затем «Скопировать». Вставьте код в поле «Код из кабинета» в расширении и нажмите «Подключить аккаунт».</p></li>
-      <li><h2>Проверьте программу и выберите языки</h2><p>В расширении нажмите «Проверить компонент». Дождитесь сообщения «Программа озвучки найдена». Затем нажмите «Обновить каталог»: эта кнопка загружает список доступных голосов. Выберите свой язык и язык собеседника. В списке есть только готовые варианты.</p></li>
-      <li><h2>Установите два нужных голоса</h2><p>В разделе «Установите голоса» нажмите «Установить» на каждой из двух карточек и дождитесь окончания загрузки. Например, для русского и украинского нужны русский и украинский голоса. В списке «Голос перевода для меня» выберите голос на своём языке и нажмите «Выбрать для меня». Так же сохраните голос собеседника кнопкой «Выбрать для собеседников».</p></li>
-      <li><h2>Начните разговор</h2><p>Подключите наушники. Обновите страницу Meet и войдите в разговор. В расширении аккаунт, языки и голоса находятся на вкладке «Настройка». На вкладке «Разговор» нажмите «Включить перевод» и дождитесь сообщения «Всё готово, начинайте разговор». Здесь видны ваши слова и перевод собеседнику, его слова и перевод вам. Кнопка «Открыть отдельно» оставляет текст в отдельном окне рядом с Meet. В разделе «Скорость перевода» есть замеры этапов. Чтобы вернуть обычный микрофон, нажмите «Остановить».</p></li></ol>
-      <section><h2>Выбрать язык и пол голоса</h2><p>Остановите перевод. В «Настройке» нажмите «Проверить компонент» и «Обновить каталог». В пункте «2. Языки разговора» выберите язык вместе с полом голоса для каждой стороны: например, «Русский — мужской» и «Английский — женский». В списке показаны только языки и варианты голосов, готовые к разговору. Неготовые варианты не показываются. Если источник не указал пол, он не подменяется другим.</p><p>В пункте «3. Голоса» показываются только выбранные варианты. Нажмите «Установить», если голос ещё не установлен. После установки он назначится автоматически. Если написано «Установлен», повторная загрузка не нужна. Здесь же можно прослушать голос. Повторно выбирать язык и пол в пункте 3 не требуется.</p></section>
-      <section><h2>Папка для стенограмм</h2><p>После разговора HTML-файл автоматически сохраняется в загрузки Chrome, внутри Call_Translator_Stennograms и папки с датой разговора. «История стенограмм» открывает эту папку развёрнутым окном Проводника. Рядом виден путь и кнопка «Изменить»: остановите перевод, нажмите её и выберите другую папку в окне Windows, которое откроется в текущем месте сохранения. Выбор запоминается; сохранённая история копируется в новую структуру, старые файлы не удаляются. Если папку выбирали в версии 0.1.8, подтвердите её один раз кнопкой «Изменить». Прерванный разговор сохраняется при следующем запуске, при ошибке записи текст остаётся в истории. Уже созданные HTML-файлы переживают обновление и удаление расширения.</p></section><section><h2>Удалить голос с компьютера</h2><p>Остановите перевод. В пункте 2 выберите вариант, который хотите удалить. В пункте «3. Голоса» нажмите «Удалить» на его карточке и подтвердите. Файлы и назначение этого голоса удалятся; остальные голоса и стенограммы останутся. Чтобы вернуть его, нажмите «Установить». Сам язык остаётся в общем каталоге. Во время звонка удаление запрещено. Для нового выбора языка и пола обновите установщик до версии 0.1.10.</p></section>
-      <p><a class="button" href="{base}/account">Открыть личный кабинет</a></p>
-      <aside>Техническая версия для проверки. Установщик доступен после входа, когда сборка опубликована владельцем. Настоящие звонки и чистая Windows ещё проходят приёмку.</aside>'''),
-    '/pricing': ('Время речи', '''
-      <p class="eyebrow">ПОНЯТНЫЙ УЧЁТ</p><h1>Платите за речь.<br><span>Паузы остаются бесплатными.</span></h1>
-      <article class="balance-card"><h2>Бесплатная проба</h2><strong>5 минут</strong><p>Однократно на Google-аккаунт, без карты и срока действия. Можно использовать частями.</p></article>
-      <p class="lead">Продажи пакетов пока выключены. Цены появятся после проверки реальных расходов на распознавание и перевод и подтверждения платёжного сервиса.</p>
-      <p>Установка, загрузка голосов, ожидание перевода и воспроизведение уже учтённого фрагмента отдельно не оплачиваются. При техническом сбое перевод и списание останавливаются.</p>'''),
-    '/privacy': ('Конфиденциальность', '''
-      <p class="eyebrow">ПРОЗРАЧНОСТЬ</p><h1>Что происходит с данными.</h1>
-      <p>Это описание текущей технической реализации для разработки. Перед публичным пилотом будет опубликована полная политика с реквизитами оператора и контактом для запросов.</p>
-      <h2>Аккаунт и статистика</h2><p>Сервер сохраняет Google-идентификатор, остаток времени, операции баланса, сведения о подключённых устройствах, длительности речи и расходы провайдеров. Вход работает через защищённую cookie-сессию.</p>
-      <h2>Содержание разговора</h2><p>Аудио передаётся сервису распознавания Deepgram, а распознанные фрагменты — сервису перевода Groq. Озвучка выполняется локально. В базе этого SaaS аудио и тексты не сохраняются. Политики внешних провайдеров применяются отдельно; их настройки хранения нужно подтвердить перед пилотом.</p>
-      <h2>Стенограммы и сроки</h2><p>Стенограммы должны храниться на вашем устройстве. Плановый срок хранения истории использования — 90 дней; автоматическая очистка ещё не подключена. Продажи и финансовые записи пока отсутствуют.</p>'''),
-    '/terms': ('Условия технической версии', '''
-      <p class="eyebrow">ТЕХНИЧЕСКАЯ ВЕРСИЯ</p><h1>Перед началом.</h1>
-      <p>Продукт ещё не открыт для публичного использования. Эти сведения описывают запланированный технический пилот и не являются готовым договором продажи.</p>
-      <p>Перевод может содержать ошибки. Передавайте аудио только с необходимым согласием участников разговора. Первая версия поддерживает Windows, Chrome и Google Meet, два языка на звонок и один активный звонок на Google-аккаунт.</p>
-      <p>После регистрации однократно начисляется 300 секунд речи. Паузы бесплатны. Во время сбоя звонок с переводом останавливается; запускать его снова нужно вручную.</p>
-      <p>Платные пакеты недоступны. Полные условия, реквизиты оператора, контакт поддержки и порядок возвратов должны быть утверждены перед продажами.</p>'''),
-    '/support': ('Поддержка', '''
-      <p class="eyebrow">ПОМОЩЬ</p><h1>Подготовка к пилоту.</h1>
-      <p class="lead">Публичный канал поддержки ещё не настроен. До открытия пилота здесь появится подтверждённый контакт владельца.</p>
-      <h2>Если перевод остановился</h2><p>Расширение должно вернуть обычный микрофон и показать причину остановки. Проверьте подключение и доступность обоих голосов. Повторный запуск выполняется вручную.</p>
-      <h2>Если второй звонок не запускается</h2><p>Завершите текущий звонок на другом компьютере. Второй запуск не должен прерывать первый или дополнительно расходовать баланс.</p>'''),
+    '/': ('home_title', '''
+      <section class="hero"><div class="hero-copy"><p class="eyebrow"><span class="live-dot"></span>Windows · Chrome · Google Meet</p>
+      <h1 class="stacked-title"><span>{{hero_voice}}</span><span>{{hero_two_way}}</span><span>{{hero_online}}</span></h1><p class="lead">{{hero_description}}<br><span id="language-count">{{language_availability}}</span></p>
+      <div class="trial-note"><strong>{{trial}}</strong><span>{{trial_hint}}</span></div>
+      <div class="actions"><a class="button" href="{base}/auth/google">{{try_free}} ↗</a><a class="text-link" href="{base}/install">{{how_install}} →</a></div>
+      <p class="microcopy">{{google_only}}</p><div class="compatibility"><span>Windows</span><span>Google Chrome</span><span>Google Meet</span></div></div>
+      <div class="conversation-preview" aria-label="{{demo}}"><div class="preview-top"><span class="live-dot"></span><span>{{demo_title}}</span><span class="preview-mark" aria-hidden="true">↗</span></div>
+      <div class="speaker"><span class="avatar">A</span><span>{{you}}<small>{{demo_source}}</small></span></div>
+      <div class="bubble"><p lang="{demo_lang}">{{demo_original}}</p><p lang="en">Let’s talk about your idea.</p></div>
+      <div class="speaker right"><span>{{other}}<small>{{demo_target}}</small></span><span class="avatar mint">S</span></div>
+      <div class="bubble incoming"><p lang="en">Sounds good. Where do we start?</p><p lang="{demo_lang}">{{demo_reply}}</p></div>
+      <div class="preview-bottom"><span class="waveform" aria-hidden="true">▂ ▅ ▃ ▇ ▄ ▆ ▂ ▅ ▃</span><span>{{demo_footer}}</span></div><p class="preview-caption">{{demo}}</p></div></section>
+      <section class="value-strip" aria-label="{{about}}"><div><strong>{{speech_only}}</strong><span>{{silence_free}}</span></div><div><strong>{{no_drivers}}</strong><span>{{other_no_setup}}</span></div><div><strong>{{confidential}}</strong><span>{{transcripts_local}}</span></div></section>
+      <section class="section-block"><div class="section-heading"><div><p class="eyebrow">{{easy_start}}</p><h2>{{four_steps}}</h2></div><a class="text-link" href="{base}/install">{{guide}} →</a></div>
+      ''' + QUICK_STEPS + '''<p class="microcopy">{{time_note}}</p></section>
+      <section class="pricing-banner"><div><p class="eyebrow">{{pricing}}</p><h2>{{start_free}}</h2><p>{{trial_terms}}</p></div><a class="button secondary" href="{base}/pricing">{{see_pricing}} →</a></section>'''),
+    '/account': ('account', '''
+      <div class="page-heading"><div><p class="eyebrow">{{your_space}}</p><h1>{{account}}</h1></div><a class="text-link" href="{base}/install">{{install_help}} ↗</a></div>
+      <p id="account-status" role="status" aria-live="polite">{{checking}}</p>
+      <section id="signed-out" class="login-panel panel" hidden><span class="trial-pill">{{trial_full}}</span><h2>{{login_heading}}</h2><p>{{login_description}}</p><a class="button" id="google-login" href="{base}/auth/google">{{google_login}} ↗</a><p class="microcopy">Windows · Google Chrome · Google Meet</p></section>
+      <section id="signed-in" hidden><div class="account-toolbar"><p id="account-email" class="subtle"></p><button id="logout" class="secondary small">{{logout}}</button></div>
+      <div class="account-overview"><section class="balance-card"><p>{{balance}}</p><strong id="balance">—</strong><p id="active-call">{{no_active}}</p><a href="{base}/pricing">{{pricing}} ↗</a></section>
+      <section class="panel setup-card"><p class="eyebrow">{{ready}}</p><h2>{{install_connect}}</h2><p>{{app_description}}</p><div class="actions"><a id="installer-download" class="button" href="{base}/download/setup" hidden>{{download}} ↓</a><a class="text-link" href="{base}/install">{{guide}} →</a></div><p id="installer-status" class="microcopy"></p></section></div>
+      <div class="account-tabs" role="tablist" aria-label="{{account_sections}}">
+      <button id="tab-connection" role="tab" aria-controls="panel-connection" aria-selected="true" tabindex="0">{{connection}}</button>
+      <button id="tab-calls" role="tab" aria-controls="panel-calls" aria-selected="false" tabindex="-1">{{calls}}</button>
+      <button id="tab-topups" role="tab" aria-controls="panel-topups" aria-selected="false" tabindex="-1">{{topups}}</button>
+      <button id="owner-link" role="tab" aria-controls="owner" aria-selected="false" tabindex="-1" hidden>{{owner}}</button></div>
+      <section id="panel-connection" role="tabpanel" aria-labelledby="tab-connection"><div class="connection-grid">
+      <article class="panel"><p class="eyebrow">{{connection}}</p><h2>{{link_extension}}</h2><p>{{code_description}}</p><button id="pair-device">{{create_code}}</button><output id="pair-code" class="code" hidden></output><button id="copy-code" class="secondary" hidden>{{copy}}</button></article>
+      <article class="panel"><p class="eyebrow">{{security}}</p><h2>{{devices}}</h2><ul id="devices" class="rows"></ul></article></div></section>
+      <section id="panel-calls" role="tabpanel" aria-labelledby="tab-calls" hidden>''' + history_table('calls', 'call_history') + '''</section>
+      <section id="panel-topups" role="tabpanel" aria-labelledby="tab-topups" hidden>''' + history_table('topups', 'topup_history') + '''</section>
+      <section id="owner" role="tabpanel" aria-labelledby="owner-link" hidden><div class="section-heading"><div><p class="eyebrow">{{owner_only}}</p><h2>{{all_clients}}</h2></div></div>
+      ''' + summary_cards('owner', [('clients', 'clients'), ('count', 'calls'), ('speech', 'speech'), ('active', 'active_calls')]) + '''
+      <div id="owner-users-list">''' + table('owner-users', 'clients', ['client', 'balance', 'calls', 'duration', 'speech', 'topups_count', 'spent'], note='call_note') + '''</div>
+      <section id="owner-user-detail" hidden aria-labelledby="owner-user-title"><button id="owner-user-back" class="secondary small">← {{back_users}}</button><h2 id="owner-user-title" tabindex="-1"></h2><p id="owner-user-status" role="status"></p>
+      ''' + summary_cards('user', [('balance', 'balance'), ('calls-count', 'calls'), ('duration', 'duration'), ('speech', 'speech'), ('spent', 'spent'), ('paid', 'paid_total')]) + '''<p id="user-unknown" class="subtle"></p>
+      ''' + history_table('user-calls', 'user_calls') + history_table('user-topups', 'user_topups') + '''</section>
+      <details class="all-history"><summary>{{all_topups}}</summary>''' + history_table('owner-topups', 'all_topups', all_clients=True) + '''</details>
+      <details class="all-history"><summary>{{all_calls}}</summary>''' + history_table('owner-calls', 'all_calls', all_clients=True) + '''</details>
+      </section></section>'''),
+    '/install': ('install', '''
+      <p class="eyebrow">Windows · Chrome · Google Meet</p><h1>{{install_heading}}<br><span>{{install_heading_2}}</span></h1><p class="lead">{{install_lead}}</p>
+      ''' + QUICK_STEPS + '''<p class="microcopy">{{time_note}}</p><div class="install-guide">
+      <details open><summary><span>01</span>{{step_login}}</summary><div><p>{{install_step_1}}</p><a class="button" href="{base}/account">{{open_account}} →</a></div></details>
+      <details><summary><span>02</span>{{install_step_2}}</summary><div><ol><li>{{install_2a}}</li><li>{{install_2b}}</li><li>{{install_2c}}</li><li>{{install_2d}}</li></ol><p class="microcopy">{{manual_note}}</p></div></details>
+      <details><summary><span>03</span>{{install_step_3}}</summary><div><ol><li>{{install_3a}}</li><li>{{install_3b}}</li><li>{{install_3c}}</li><li>{{install_3d}}</li></ol></div></details>
+      <details><summary><span>04</span>{{step_call}}</summary><div><ol><li>{{install_4a}}</li><li>{{install_4b}}</li></ol><p>{{install_4c}}</p></div></details></div>
+      <section class="section-block"><h2>{{useful}}</h2><div class="install-guide"><details><summary>{{transcripts_question}}</summary><div><p>{{transcripts_answer}}</p></div></details><details><summary>{{voices_question}}</summary><div><p>{{voices_answer}}</p></div></details></div></section>'''),
+    '/pricing': ('pricing', '''
+      <p class="eyebrow">{{pricing}}</p><h1>{{pricing_heading}}<br><span>{{pricing_heading_2}}</span></h1><p class="lead">{{pricing_lead}}</p>
+      <p class="subtle">{{plans_preview}}</p><div class="pricing-grid"><article class="trial-plan"><span class="trial-pill">{{available_now}}</span><h2>{{try}}</h2><div class="plan-price">5 <span>{{minutes}}</span></div><p class="plan-cost">{{free}}</p><ul class="check-list"><li>{{once_google}}</li><li>{{no_expiry}}</li><li>{{use_in_parts}}</li></ul><a class="button" href="{base}/auth/google">{{try_free}} ↗</a></article>''' + ''.join(
+          f'<article class="panel paid-plan"><h2>{minutes} {{{{minutes}}}}</h2><div class="package-price">${price}</div><p>{{{{package_terms}}}}</p><p>{{{{pricing_lead}}}}</p><button type="button" disabled>{{{{plan_buy}}}}</button></article>'
+          for minutes, price in ((100, 9), (500, 29), (1500, 69))) + '''</div><p class="billing-note">{{billing_note}}</p>'''),
+    '/privacy': ('privacy', '''<p class="eyebrow">{{privacy}}</p><h1>{{privacy_heading}}</h1><h2>{{account_data}}</h2><p>{{privacy_account}}</p><h2>{{audio_translation}}</h2><p>{{privacy_audio}}</p><h2>{{transcripts}}</h2><p>{{privacy_storage}}</p><p class="subtle">{{privacy_draft}}</p>'''),
+    '/terms': ('terms', '''<p class="eyebrow">{{technical}}</p><h1>{{before_start}}</h1><p>{{pilot_terms}}</p><h2>{{trial_kind}}</h2><p>{{trial_policy}}</p><h2>{{about}}</h2><p>{{service_terms}}</p><p>{{failure_terms}}</p><p class="subtle">{{terms_draft}}</p>'''),
+    '/support': ('support', '''<p class="eyebrow">{{support}}</p><h1>{{support_heading}}</h1><div class="install-guide"><details open><summary>{{stopped_question}}</summary><div><p>{{stopped_answer}}</p></div></details><details><summary>{{second_question}}</summary><div><p>{{second_answer}}</p></div></details></div><p><a class="text-link" href="{base}/install">{{guide}} →</a></p><p class="subtle">{{support_pending}}</p>'''),
 }
 
 
-def render(page: str, base: str):
-    title, content = PAGES[page]
+def render(page: str, base: str, language='uk', language_count=None):
+    language = language if language in LANGUAGES else 'uk'
+    copy = messages(language)
+    copy['language_availability'] = (copy['language_count'].format(count=language_count)
+                                     if language_count is not None else copy['language_unknown'])
     safe_base = escape(base, quote=True)
-    # Only fixed authored markup is substituted; account/provider data is
-    # rendered by JS with textContent, never inserted into HTML.
-    content = content.replace('{base}', safe_base)
-    return f'''<!doctype html><html lang="ru" data-base="{safe_base}"><head>
-      <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-      <title>{escape(title)} — Call Translator</title><link rel="stylesheet" href="{safe_base}/assets/site.css">
-      <script src="{safe_base}/assets/site.js" defer></script></head><body>
-      <header><a class="brand" href="{safe_base}/">Call<span>Translator</span></a><nav aria-label="Основная навигация">
-      <a href="{safe_base}/install">Установка</a><a href="{safe_base}/pricing">Время речи</a><a href="{safe_base}/account">Кабинет ↗</a></nav></header>
-      <main>{content}</main><footer><span>Call Translator · Техническая версия</span><nav aria-label="Информация">
-      <a href="{safe_base}/privacy">Конфиденциальность</a><a href="{safe_base}/terms">Условия</a><a href="{safe_base}/support">Поддержка</a></nav></footer></body></html>'''
+    title, content = PAGES[page]
+    nav = ''.join(f'<a href="{safe_base}{path}?lang={language}"' + (' aria-current="page"' if page == path else '') + f'>{{{{{key}}}}}{" ↗" if path == "/account" else ""}</a>'
+                  for path, key in (('/install', 'install'), ('/pricing', 'pricing'), ('/account', 'account_short')))
+    switcher = ''.join(f'<a href="{safe_base}{page}?lang={code}" lang="{code}" hreflang="{code}"' + (' aria-current="true"' if code == language else '') + f'>{label}</a>'
+                      for code, label in (('uk', 'УКР'), ('ru', 'РУС'), ('en', 'ENG')))
+    content = content.replace('{base}', safe_base).replace('{demo_lang}', 'ru' if language == 'ru' else 'uk')
+    # Keep the selection across internal navigation; auth and download URLs remain unchanged.
+    content = re.sub(r'(href="' + re.escape(safe_base) + r'/(?:account|install|pricing))"', rf'\1?lang={language}"', content)
+    html = f'''<!doctype html><html lang="{language}" data-base="{safe_base}"><head>
+      <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="{{{{meta}}}}">
+      <title>{escape(copy[title])} — Call Translator</title><link rel="icon" href="{safe_base}/assets/logo.svg" type="image/svg+xml">
+      <link rel="stylesheet" href="{safe_base}/assets/site.css"><script src="{safe_base}/assets/site.js" defer></script></head><body>
+      <a class="skip-link" href="#main">{{{{skip}}}}</a><header class="site-header"><a class="brand" href="{safe_base}/?lang={language}" aria-label="Call Translator"><img src="{safe_base}/assets/logo.svg" width="38" height="38" alt=""><span>Call<span class="brand-light">Translator</span></span></a>
+      <div class="header-links"><nav aria-label="{{{{nav}}}}">{nav}</nav><nav class="language-switcher" aria-label="{{{{site_language}}}}">{switcher}</nav></div></header>
+      <main id="main" class="{'home' if page == '/' else 'account-page' if page == '/account' else 'content-page'}">{content}</main>
+      <footer><div><a class="footer-brand" href="{safe_base}/?lang={language}">Call Translator</a><p>{{{{footer}}}}</p><small>{{{{technical}}}}</small></div><nav aria-label="{{{{info}}}}"><a href="{safe_base}/privacy?lang={language}">{{{{privacy}}}}</a><a href="{safe_base}/terms?lang={language}">{{{{terms}}}}</a><a href="{safe_base}/support?lang={language}">{{{{support}}}}</a></nav></footer></body></html>'''
+    html = re.sub(r'\{\{([a-z_][a-z_0-9]*)\}\}', lambda match: escape(copy[match[1]], quote=True), html)
+    payload = '<template id="site-messages">' + escape(json.dumps(copy, ensure_ascii=False)) + '</template>'
+    return html.replace('</body>', payload + '</body>')

@@ -5,6 +5,7 @@ on a shared call-relative audio timeline, never client-supplied billing claims.
 """
 
 import sqlite3
+import time
 import uuid
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -31,7 +32,7 @@ class Accounting:
         with self.transaction():
             self.db.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY)")
             versions = self.db.execute("SELECT version FROM schema_version ORDER BY version").fetchall()
-            if versions not in ([], [(1,)], [(1,), (2,)], [(1,), (2,), (3,)]):
+            if len(versions) > 6 or versions != [(n,) for n in range(1, len(versions)+1)]:
                 raise RuntimeError("Unsupported database schema")
             if not versions:
                 for sql in SCHEMA:
@@ -45,6 +46,16 @@ class Accounting:
                 for sql in USAGE_SCHEMA:
                     self.db.execute(sql)
                 self.db.execute("INSERT INTO schema_version VALUES (3)")
+            if (4,) not in versions:
+                for sql in HISTORY_SCHEMA:
+                    self.db.execute(sql)
+                self.db.execute("INSERT INTO schema_version VALUES (4)")
+            if (5,) not in versions:
+                self.db.execute("ALTER TABLE accounts ADD COLUMN ui_language TEXT NOT NULL DEFAULT 'uk' CHECK(ui_language IN ('uk','ru','en'))")
+                self.db.execute('INSERT INTO schema_version VALUES (5)')
+            if (6,) not in versions:
+                self.db.execute("ALTER TABLE credentials ADD COLUMN device_label TEXT")
+                self.db.execute('INSERT INTO schema_version VALUES (6)')
 
     def close(self):
         self.db.close()
@@ -59,17 +70,18 @@ class Accounting:
             self.db.execute("ROLLBACK")
             raise
 
-    def register(self, verified_google_sub: str) -> str:
+    def register(self, verified_google_sub: str, verified_email: str | None = None) -> str:
         """Internal only: caller must verify Google identity before calling."""
         if not isinstance(verified_google_sub, str) or not verified_google_sub.strip():
             raise ValueError("Google sub is required")
         with self.transaction():
             row = self.db.execute("SELECT id FROM accounts WHERE google_sub=?", (verified_google_sub,)).fetchone()
             if row:
+                self.db.execute('UPDATE accounts SET email=? WHERE id=?', (verified_email, row[0]))
                 return row[0]
             account = uuid.uuid4().hex
-            self.db.execute("INSERT INTO accounts VALUES (?, ?, 300000)", (account, verified_google_sub))
-            self.db.execute("INSERT INTO ledger(account_id, call_id, kind, amount_ms) VALUES (?, NULL, 'trial', 300000)", (account,))
+            self.db.execute("INSERT INTO accounts(id, google_sub, balance_ms, email) VALUES (?, ?, 300000, ?)", (account, verified_google_sub, verified_email))
+            self.db.execute("INSERT INTO ledger(account_id, call_id, kind, amount_ms, created_at) VALUES (?, NULL, 'trial', 300000, ?)", (account, int(time.time())))
             return account
 
     def balance(self, account: str) -> int:
@@ -89,7 +101,7 @@ class Accounting:
                 raise CallRejected("balance_exhausted")
             call = uuid.uuid4().hex
             reserve = min(5000, balance)
-            self.db.execute("INSERT INTO calls VALUES (?, ?, 'active', ?, 0, NULL)", (call, account, reserve))
+            self.db.execute("INSERT INTO calls(id, account_id, state, reserve_ms, speech_ms, started_at, charged_minor, currency) VALUES (?, ?, 'active', ?, 0, ?, 0, 'USD')", (call, account, reserve, int(time.time()*1000)))
             self._move(account, call, 'reserve', -reserve)
             return call
 
@@ -153,7 +165,7 @@ class Accounting:
         if state == 'active':
             if reserve:
                 self._move(account, call, 'release', reserve)
-            self.db.execute("UPDATE calls SET state='stopped', reserve_ms=0, stop_reason=? WHERE id=?", (reason, call))
+            self.db.execute("UPDATE calls SET state='stopped', reserve_ms=0, stop_reason=?, ended_at=? WHERE id=?", (reason, int(time.time()*1000), call))
 
     def stop(self, call: str, reason: str = 'user_stop'):
         if reason not in ('user_stop', 'network_error', 'provider_error', 'server_restart', 'silence_timeout', 'protocol_error', 'credential_revoked'):
@@ -192,4 +204,19 @@ AUTH_SCHEMA = (
 USAGE_SCHEMA = (
     "CREATE TABLE stt_usage (event_id TEXT PRIMARY KEY, call_id TEXT NOT NULL REFERENCES calls(id), direction TEXT NOT NULL CHECK(direction IN ('incoming','outgoing')), audio_ms INTEGER NOT NULL CHECK(audio_ms>=0), created_at INTEGER NOT NULL)",
     "CREATE TABLE translation_usage (event_id TEXT PRIMARY KEY, call_id TEXT NOT NULL REFERENCES calls(id), input_tokens INTEGER NOT NULL CHECK(input_tokens>=0), output_tokens INTEGER NOT NULL CHECK(output_tokens>=0), reasoning_tokens INTEGER NOT NULL CHECK(reasoning_tokens>=0), retry INTEGER NOT NULL CHECK(retry IN (0,1)), created_at INTEGER NOT NULL)",
+)
+
+# Legacy timestamps and monetary amounts remain NULL: they were not recorded.
+# Sales are disabled; new pilot calls spend free credit and cost $0.
+HISTORY_SCHEMA = (
+    "ALTER TABLE accounts ADD COLUMN email TEXT",
+    "ALTER TABLE calls ADD COLUMN started_at INTEGER",
+    "ALTER TABLE calls ADD COLUMN ended_at INTEGER",
+    "ALTER TABLE calls ADD COLUMN charged_minor INTEGER CHECK(charged_minor>=0)",
+    "ALTER TABLE calls ADD COLUMN currency TEXT",
+    "ALTER TABLE ledger ADD COLUMN created_at INTEGER",
+    "CREATE TABLE IF NOT EXISTS administrative_credits (reference TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), amount_ms INTEGER NOT NULL CHECK(amount_ms>0), created_at INTEGER NOT NULL DEFAULT (unixepoch()))",
+    "CREATE TABLE payments (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), created_at INTEGER NOT NULL, amount_minor INTEGER NOT NULL CHECK(amount_minor>=0), currency TEXT NOT NULL, credited_ms INTEGER NOT NULL CHECK(credited_ms>=0), status TEXT NOT NULL CHECK(status IN ('pending','paid','failed','refunded')))",
+    "CREATE INDEX calls_by_account_date ON calls(account_id, started_at DESC)",
+    "CREATE INDEX payments_by_account_date ON payments(account_id, created_at DESC)",
 )

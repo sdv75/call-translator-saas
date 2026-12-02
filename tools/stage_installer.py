@@ -12,7 +12,9 @@ from tools.extension_id import extension_id as manifest_extension_id
 ROOT = Path(__file__).resolve().parents[1]
 EXTENSION_FILES = ('manifest.json', 'service-config.js', 'language-library.js','voice-setup.js', 'protocol.js', 'native-client.js', 'background.js', 'popup.html', 'popup.css', 'popup.js',
                    'audio-protocol.js','journal.js','transcript-files.js','call-controller.js','pcm.js','pcm-worklet.js','meet.js','translate.js','bridge.js',
-                   'offscreen.html','offscreen.js','conversation.html','conversation.js','conversation-window.js','transcript.html','transcript.js','transcript.css','transcript-format.js','licenses/legacy-MIT.txt')
+                   'offscreen.html','offscreen.js','conversation.html','conversation.js','conversation-window.js','transcript.html','transcript.js','transcript.css','transcript-format.js','licenses/legacy-MIT.txt',
+                   'icons/logo.svg','icons/icon-16.png','icons/icon-32.png','icons/icon-48.png','icons/icon-128.png',
+                   'ui-copy.js','i18n.js','ui-language.js')
 
 
 def stage(prepared: Path, extension_id: str, pyapp_license: Path, output: Path):

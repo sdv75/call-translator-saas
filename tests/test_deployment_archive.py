@@ -33,6 +33,8 @@ class DeploymentArchiveTests(unittest.TestCase):
                     if member.name != 'release-manifest.json':
                         self.assertEqual(hashlib.sha256(archive.extractfile(member).read()).hexdigest(), checksums[member.name])
                 self.assertIn('server/downloads.py', names)
+                self.assertIn('server/static/logo.svg', names)
+                self.assertIn('server/history.py', names)
                 self.assertIn('downloads/CallTranslatorSetup.exe', names)
                 self.assertIn('local_component/call_translator_local/catalog-trust.json', names)
                 self.assertFalse(any('local-voices' in name or 'reference/' in name for name in names))

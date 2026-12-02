@@ -6,7 +6,7 @@
 [Setup]
 AppId=CallTranslatorSaaS
 AppName=Call Translator
-AppVersion=0.1.10
+AppVersion=0.1.12
 DefaultDirName={localappdata}\Programs\CallTranslatorSaaS
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible

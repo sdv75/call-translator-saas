@@ -24,6 +24,7 @@ class Settings:
     experimental_audio: bool = False
     voice_catalog: Path = DEFAULT_CATALOG
     download_root: Path | None = None
+    owner_email: str = field(default='', repr=False)
 
     def __post_init__(self):
         url = urlsplit(self.public_url)
@@ -82,4 +83,5 @@ class Settings:
             experimental_audio=setting('CT_EXPERIMENTAL_AUDIO', '0') == '1',
             voice_catalog=Path(setting('CT_VOICE_CATALOG', str(DEFAULT_CATALOG))),
             download_root=Path(setting('CT_DOWNLOAD_ROOT')) if setting('CT_DOWNLOAD_ROOT') else None,
+            owner_email=setting('CT_OWNER_EMAIL').strip().casefold(),
         )

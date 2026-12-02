@@ -23,7 +23,7 @@ def stage(installer_stage, output):
         'local_component/call_translator_local/catalog-trust.json', 'catalog/voices.signed.json','catalog/voices.all.signed.json',
         'deploy/call-translator-saas.service', 'deploy/nginx.ssl.conf_call-translator-saas', 'deploy/install-release.sh')}
     for file in (ROOT/'server').rglob('*'):
-        if file.is_file() and file.suffix in ('.py', '.css', '.js'):
+        if file.is_file() and file.suffix in ('.py', '.css', '.js', '.svg'):
             files[file.relative_to(ROOT).as_posix()] = file
     files.update({'downloads/CallTranslatorSetup.exe': installer,
                   'downloads/installer-manifest.json': installer_stage/'installer-manifest.json'})

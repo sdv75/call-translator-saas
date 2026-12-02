@@ -46,12 +46,12 @@ class Identity:
         with self.store.transaction():
             return self._issue(account, 'browser')[0]
 
-    def _issue(self, account: str, kind: str):
+    def _issue(self, account: str, kind: str, device_label: str | None = None):
         token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         device = uuid.uuid4().hex if kind == 'device' else None
         now = int(self.clock())
-        self.store.db.execute('INSERT INTO credentials VALUES (?, ?, ?, ?, ?, ?, ?)',
-                              (digest(token), account, kind, device, csrf, now, now + (86400 if kind == 'browser' else 30*86400)))
+        self.store.db.execute('INSERT INTO credentials (token_hash, account_id, kind, device_id, csrf, created_at, expires_at, device_label) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                              (digest(token), account, kind, device, csrf, now, now + (86400 if kind == 'browser' else 30*86400), device_label))
         return token, device
 
     def authenticate(self, token: str, kind: str):
@@ -66,13 +66,13 @@ class Identity:
             self.store.db.execute('INSERT INTO pairing_codes VALUES (?, ?, ?)', (digest(code), account, int(self.clock())+300))
         return code
 
-    def redeem_pairing(self, code: str):
+    def redeem_pairing(self, code: str, device_label: str | None = None):
         with self.store.transaction():
             row = self.store.db.execute('SELECT account_id FROM pairing_codes WHERE code_hash=? AND expires_at>?', (digest(code), int(self.clock()))).fetchone()
             if not row:
                 return None
             self.store.db.execute('DELETE FROM pairing_codes WHERE code_hash=?', (digest(code),))
-            return self._issue(row[0], 'device')
+            return self._issue(row[0], 'device', device_label)
 
     def revoke_token(self, token: str):
         with self.store.transaction():

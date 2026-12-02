@@ -44,9 +44,20 @@ fi
 chmod -R a+rX "$release" "$base/tools/python"
 for file in "$include" "$unit"; do [[ ! -f "$file" ]] || cp -p -- "$file" "$backup/$(basename "$file")"; done
 changed=false
+database_may_have_migrated=false
 rollback() {
     [[ "$changed" == true ]] || return 0
     systemctl stop "$service" || true
+    if [[ "$database_may_have_migrated" == true && -f "$backup/accounts.sqlite3" ]]; then
+        "$base/tools/uv" run --no-project --python 3.11.9 python - "$backup/accounts.sqlite3" "$base/shared/accounts.sqlite3" <<'PY'
+import sqlite3, sys
+source = sqlite3.connect('file:'+sys.argv[1]+'?mode=ro', uri=True)
+target = sqlite3.connect(sys.argv[2])
+source.backup(target)
+target.close(); source.close()
+PY
+        chown call-translator-saas:call-translator-saas "$base/shared/accounts.sqlite3"
+    fi
     if [[ ! -f "$backup/$(basename "$unit")" ]]; then systemctl disable "$service" >/dev/null 2>&1 || true; fi
     if [[ -f "$backup/$(basename "$include")" ]]; then cp -p -- "$backup/$(basename "$include")" "$include"; else rm -f -- "$include"; fi
     if [[ -f "$backup/$(basename "$unit")" ]]; then cp -p -- "$backup/$(basename "$unit")" "$unit"; else rm -f -- "$unit"; fi
@@ -61,6 +72,16 @@ rollback() {
 }
 trap 'rollback' ERR
 changed=true
+# Quiesce before the final backup so a rollback includes the latest committed
+# balance, rather than the earlier preflight snapshot taken before uv sync.
+if [[ -f "$unit" ]]; then systemctl stop "$service"; fi
+if [[ -f "$base/shared/accounts.sqlite3" ]]; then
+    "$base/tools/uv" run --no-project --python 3.11.9 python - "$base/shared/accounts.sqlite3" "$backup/accounts.sqlite3" <<'PY'
+import sqlite3, sys
+source = sqlite3.connect('file:'+sys.argv[1]+'?mode=ro', uri=True)
+target = sqlite3.connect(sys.argv[2]); source.backup(target); target.close(); source.close()
+PY
+fi
 install -m 0644 "$release/deploy/call-translator-saas.service" "$unit"
 install -m 0644 "$release/deploy/nginx.ssl.conf_call-translator-saas" "$include"
 nginx -t
@@ -68,6 +89,7 @@ ln -s -- "$release" "$base/.current-new"
 mv -Tf -- "$base/.current-new" "$base/current"
 systemctl daemon-reload
 systemctl enable "$service" >/dev/null
+database_may_have_migrated=true
 systemctl restart "$service"
 ready=false
 for _ in $(seq 1 30); do

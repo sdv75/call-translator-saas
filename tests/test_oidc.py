@@ -52,7 +52,14 @@ class OIDCTests(unittest.IsolatedAsyncioTestCase):
         return await provider.exchange('code', 'expected', 'verifier')
 
     async def test_valid_signed_token(self):
-        self.assertEqual(await self.verify(), 'verified-sub')
+        self.assertEqual((await self.verify()).sub, 'verified-sub')
+        self.assertIsNone((await self.verify()).email)
+
+    async def test_only_verified_email_is_used(self):
+        identity = await self.verify({'email': ' Owner@Example.com ', 'email_verified': True})
+        self.assertEqual(identity.email, 'owner@example.com')
+        for verified in (False, 'true', 1, None):
+            self.assertIsNone((await self.verify({'email': 'owner@example.com', 'email_verified': verified})).email)
 
     async def test_invalid_tokens_do_not_authenticate(self):
         for changes in ({'nonce': 'wrong'}, {'aud': 'other-client'}, {'iss': 'https://attacker.example'},

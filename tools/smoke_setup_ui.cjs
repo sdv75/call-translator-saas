@@ -3,19 +3,19 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const {chromium}=require('../.tools/browser-qa/node_modules/playwright');
 const root=path.resolve(__dirname,'..');
-const files=['popup.html','popup.css','popup.js','language-library.js','voice-setup.js','service-config.js','protocol.js','conversation.js','conversation.html','conversation-window.js'];
-const fixture=()=>{
+const files=['popup.html','popup.css','popup.js','language-library.js','voice-setup.js','service-config.js','protocol.js','conversation.js','conversation.html','conversation-window.js','icons/logo.svg','ui-copy.js','i18n.js'];
+const fixture=version=>{
   let callState={phase:'stopped',text:'Перевод выключен.'},changed;
   window.fixtureCall=state=>{callState=state;changed?.({callStatus:{newValue:state}},'session');};
   window.fixtureLive=data=>{window.fixtureConversation=data;changed?.({liveConversation:{newValue:data}},'session');};
   window.fixtureFileStatus=value=>changed?.({transcriptFileStatus:{newValue:value}},'local');
   const catalog=[['ru','Русский'],['uk','Українська'],['en','English']].map(([language,display_name])=>({id:language+'-basic',language,gender:language==='ru'?'male':'female',display_name,version:'1',compatible:true,download_bytes:1000}));
   catalog.push({id:'en-male',language:'en',gender:'male',display_name:'English — male',version:'1',compatible:true,download_bytes:1000});
-  const read=()=>JSON.parse(localStorage.getItem('fixture')||'{"voices":[],"selected":{}}');
+  const read=()=>({uiLanguage:'ru',...JSON.parse(localStorage.getItem('fixture')||'{"voices":[],"selected":{}}')});
   const save=data=>localStorage.setItem('fixture',JSON.stringify(data));
-  window.chrome={runtime:{getManifest:()=>({version:'0.1.6'}),sendMessage:async message=>{
+  window.chrome={runtime:{getManifest:()=>({version}),sendMessage:async message=>{
     const data=read();let result;
-    if(message.type==='state')result={connected:true,balance_ms:300000};
+    if(message.type==='state')result={connected:true,balance_ms:300000,ui_language:'ru'};
     if(message.type==='call-state')result=callState;
     if(message.type==='conversation-state')result=window.fixtureConversation||{events:[],partial:{}};
     if(message.type==='transcript-destination')result={name:'Загрузки Chrome\\Call_Translator_Stennograms',path:'Загрузки Chrome\\Call_Translator_Stennograms',custom:false};
@@ -32,13 +32,13 @@ const fixture=()=>{
     if(message.type==='voice-select'){data.selected[message.direction]=message.voice_id;save(data);result={};}
     if(message.type==='voice-remove'){data.voices=data.voices.filter(voice=>voice.id!==message.voice_id);for(const direction of ['incoming','outgoing'])if(data.selected[direction]===message.voice_id)delete data.selected[direction];save(data);result={};}
     return {ok:true,result};
-  }},storage:{local:{get:async()=>read(),set:async value=>save({...read(),...value})},onChanged:{addListener(fn){changed=fn;}}}};
+  }},storage:{local:{get:async()=>read(),set:async value=>save({...read(),...value})},onChanged:{addListener(fn){const previous=changed;changed=(...args)=>{previous?.(...args);fn(...args);};}}}};
 };
 async function main(){
   const server=http.createServer((request,response)=>{
     const file=new URL(request.url,'http://localhost').pathname.slice(1);
     if(!files.includes(file)){response.writeHead(404);response.end();return;}
-    response.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':'text/html; charset=utf-8');
+    response.setHeader('Content-Type',file.endsWith('.svg')?'image/svg+xml':file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':'text/html; charset=utf-8');
     response.end(fs.readFileSync(path.join(root,'extension',file)));
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -46,9 +46,12 @@ async function main(){
   let browser;
   try{
     browser=await chromium.launch({executablePath:chromePath,headless:true});
-    const page=await browser.newPage({viewport:{width:420,height:900}});await page.addInitScript(fixture);
+    const version=JSON.parse(fs.readFileSync(path.join(root,'extension/manifest.json'),'utf8')).version;
+    const page=await browser.newPage({viewport:{width:440,height:900}});await page.addInitScript(fixture,version);
     const url=`http://127.0.0.1:${server.address().port}/popup.html`;
     await page.goto(url);
+    assert(await page.locator('.app-brand img').evaluate(image=>image.complete&&image.naturalWidth>0));
+    assert.equal(await page.locator(':root').evaluate(node=>getComputedStyle(node).getPropertyValue('--brand').trim()),'#3659e3');
     assert(!(await page.locator('body').innerText()).includes('Недоступные варианты отмечены в списке.'));
     assert(!(await page.locator('body').innerText()).includes('Выберите язык вместе с полом голоса. Например:'));
     assert((await page.locator('#settings-panel').innerText()).includes('Выберите язык.'));
@@ -112,7 +115,7 @@ async function main(){
     assert(!exported.includes('Последняя')&&!exported.includes('Остання')&&!exported.includes('original'),'Diagnostics export must not contain conversation text');
     assert.equal(JSON.parse(exported).samples.length,2);
     const sample=await page.evaluate(()=>window.fixtureConversation);
-    const wide=await browser.newPage({viewport:{width:1100,height:800}});await wide.addInitScript(fixture);
+    const wide=await browser.newPage({viewport:{width:1100,height:800}});await wide.addInitScript(fixture,version);
     await wide.goto(url.replace('popup.html','conversation.html'));
     await wide.waitForFunction(()=>document.getElementById('call-state').textContent!=='Подключаемся к расширению…');
     await wide.evaluate(data=>window.fixtureLive(data),sample);
@@ -144,7 +147,7 @@ async function main(){
     assert(await englishMale.locator('[data-voice-action=install]').isEnabled());
     assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('fixture')).selected.outgoing),undefined);
     await page.screenshot({path:'build/setup-popup-preview.png',fullPage:true});
-    const migration=await browser.newPage();await migration.addInitScript(fixture);
+    const migration=await browser.newPage();await migration.addInitScript(fixture,version);
     await migration.addInitScript(()=>localStorage.setItem('fixture',JSON.stringify({
       voices:[{id:'ru-basic',language:'ru',gender:'male',version:'1'},{id:'en-male',language:'en',gender:'male',version:'1'}],
       selected:{incoming:'ru-basic',outgoing:'en-male'},callLanguages:{source:'ru',target:'en'},voiceGenders:{incoming:'all',outgoing:'male'}

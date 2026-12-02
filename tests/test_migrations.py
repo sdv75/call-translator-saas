@@ -26,7 +26,7 @@ class MigrationTests(unittest.TestCase):
                 self.assertEqual(store.register('google-sub'), 'account')
                 self.assertEqual(store.balance('account'), 123456)
                 self.assertEqual(store.db.execute("SELECT count(*) FROM ledger WHERE kind='trial'").fetchone()[0], 1)
-                self.assertEqual(store.db.execute('SELECT max(version) FROM schema_version').fetchone()[0], 3)
+                self.assertEqual(store.db.execute('SELECT max(version) FROM schema_version').fetchone()[0], 6)
                 with self.assertRaisesRegex(ValueError, 'differ'):
                     store.backup(path)
             finally:

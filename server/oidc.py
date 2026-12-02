@@ -4,6 +4,7 @@ import base64
 import hashlib
 import secrets
 import time
+from dataclasses import dataclass
 from urllib.parse import urlencode
 
 import jwt
@@ -14,6 +15,12 @@ from .config import Settings
 
 class LoginFailed(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class GoogleIdentity:
+    sub: str
+    email: str | None
 
 
 class GoogleOIDC:
@@ -28,7 +35,7 @@ class GoogleOIDC:
         return 'https://accounts.google.com/o/oauth2/v2/auth?' + urlencode({
             'client_id': self.settings.google_client_id,
             'redirect_uri': self.settings.public_url + '/auth/google/callback',
-            'response_type': 'code', 'scope': 'openid', 'state': state, 'nonce': nonce,
+            'response_type': 'code', 'scope': 'openid email', 'state': state, 'nonce': nonce,
             'code_challenge': challenge, 'code_challenge_method': 'S256',
         })
 
@@ -72,6 +79,9 @@ class GoogleOIDC:
                 raise LoginFailed()
             if not isinstance(claims['sub'], str) or not claims['sub'].strip():
                 raise LoginFailed()
-            return claims['sub']
+            email = claims.get('email')
+            verified = claims.get('email_verified') is True
+            return GoogleIdentity(claims['sub'], email.strip().casefold()
+                                  if verified and isinstance(email, str) and '@' in email else None)
         except (jwt.PyJWTError, KeyError, ValueError, TypeError) as exc:
             raise LoginFailed() from exc

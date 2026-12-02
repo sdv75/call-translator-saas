@@ -43,7 +43,7 @@ async def main():
                     await process.wait()
                 raise
             dom = stdout.decode('utf-8', errors='replace')
-            if process.returncode or 'Google-вход ещё не настроен.' not in dom or not preview.is_file():
+            if process.returncode or 'Вхід через Google ще не налаштовано.' not in dom or not preview.is_file():
                 raise RuntimeError('Chrome smoke failed; inspect local preview artifact')
             print(json.dumps({'browser': 'Chrome headless', 'account_unconfigured_state': 'ok',
                               'screenshot': str(preview), 'live_google_login': False}, ensure_ascii=False))

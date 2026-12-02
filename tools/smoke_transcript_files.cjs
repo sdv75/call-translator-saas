@@ -19,7 +19,8 @@ async function main(){
       if(await worker.evaluate(()=>typeof CTJournal!=='undefined'))break;
       await new Promise(resolve=>setTimeout(resolve,100));
     }
-    await worker.evaluate(()=>{
+    await worker.evaluate(async()=>{
+      await chrome.storage.local.set({uiLanguage:'ru'});
       globalThis.fixtureFolder=null;globalThis.fixtureFail=false;globalThis.fixtureOpened=null;
       CTTranscriptFiles.configure({request:async(type,data={})=>{
         if(type==='transcript-folder-choose'){globalThis.fixtureChooseStart=data.downloaded;fixtureFolder='Selected/Call_Translator_Stennograms';}

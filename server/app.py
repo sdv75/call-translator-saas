@@ -1,6 +1,7 @@
 """HTTP API. Audio calls and sales remain disabled until their gates pass."""
 
 import asyncio
+import json
 import secrets
 import time
 from pathlib import Path
@@ -17,7 +18,10 @@ from .economics import Usage
 from .providers import Providers
 from .streaming import serve_call
 from .pages import PAGES, render
+from .locales import LANGUAGES as SITE_LANGUAGES
+from local_component.call_translator_local.language_data import CALL_LANGUAGES
 from .downloads import verified_installer
+from . import history as histories
 from local_component.call_translator_local.catalog import verify as verify_catalog
 
 SETTINGS = web.AppKey('settings', Settings)
@@ -27,6 +31,7 @@ OIDC = web.AppKey('oidc', GoogleOIDC)
 LIMITS = web.AppKey('limits', dict)
 PROVIDERS = web.AppKey('providers', Providers)
 INSTALLER = web.AppKey('installer', Path)
+LANGUAGE_COUNT = web.AppKey('language_count', int)
 COOKIE = 'ct_session'
 LOGIN_COOKIE = 'ct_login'
 
@@ -66,6 +71,7 @@ async def resources(app):
         store.recover_after_restart()
         app[STORE] = store
         app[IDENTITY] = Identity(store)
+        app[LANGUAGE_COUNT] = available_language_count(settings.voice_catalog)
         async with ClientSession(timeout=ClientTimeout(total=15)) as session:
             app[OIDC] = GoogleOIDC(settings, session)
             app[PROVIDERS] = Providers(settings, session, Usage(store))
@@ -147,10 +153,10 @@ async def callback(request):
         return error('login_failed', 401)
     nonce, verifier = saved
     try:
-        sub = await request.app[OIDC].exchange(code, nonce, verifier)
+        google = await request.app[OIDC].exchange(code, nonce, verifier)
     except LoginFailed:
         return error('login_failed', 401)
-    account = request.app[STORE].register(sub)
+    account = request.app[STORE].register(google.sub, google.email)
     identity = request.app[IDENTITY]
     old = request.cookies.get(COOKIE)
     if old:
@@ -169,9 +175,12 @@ async def account(request):
     active = store.db.execute("SELECT id, reserve_ms, speech_ms FROM calls WHERE account_id=? AND state='active'", (who.account,)).fetchone()
     reserve = active[1] if active else 0
     data = {'account_id': who.account, 'balance_ms': store.balance(who.account)+reserve,
-            'reserved_ms': reserve, 'active_call': active[0] if active else None}
+            'reserved_ms': reserve, 'active_call': active[0] if active else None,
+            'ui_language': store.db.execute('SELECT ui_language FROM accounts WHERE id=?', (who.account,)).fetchone()[0]}
     if who.kind == 'browser':
         data['csrf_token'] = who.csrf
+        data['is_owner'] = histories.owner(store, who.account, request.app[SETTINGS])
+        data['email'] = store.db.execute('SELECT email FROM accounts WHERE id=?', (who.account,)).fetchone()[0]
     return web.json_response(data)
 
 
@@ -189,6 +198,19 @@ async def pair(request):
     return web.json_response({'code': request.app[IDENTITY].new_pairing(who.account), 'expires_in': 300})
 
 
+def device_label(user_agent: str | None) -> str | None:
+    if not user_agent:
+        return None
+    os_name = next((name for needle, name in (('Windows', 'Windows'), ('Mac OS X', 'macOS'), ('Macintosh', 'macOS'),
+                                              ('Android', 'Android'), ('iPhone', 'iOS'), ('iPad', 'iOS'),
+                                              ('CrOS', 'ChromeOS'), ('Linux', 'Linux')) if needle in user_agent), None)
+    browser = next((name for needle, name in (('Edg/', 'Edge'), ('OPR/', 'Opera'), ('Opera', 'Opera'),
+                                              ('YaBrowser', 'Yandex Browser'), ('Firefox/', 'Firefox'),
+                                              ('Chrome/', 'Chrome'), ('Chromium/', 'Chrome'), ('Safari/', 'Safari')) if needle in user_agent), None)
+    parts = [part for part in (os_name, browser) if part]
+    return ' · '.join(parts) if parts else None
+
+
 async def redeem(request):
     rate_limit(request)
     try:
@@ -197,16 +219,18 @@ async def redeem(request):
         return error('invalid_request', 400)
     if not isinstance(data, dict) or not isinstance(data.get('code'), str) or len(data['code']) > 128:
         return error('invalid_request', 400)
-    result = request.app[IDENTITY].redeem_pairing(data['code'])
+    result = request.app[IDENTITY].redeem_pairing(data['code'], device_label=device_label(request.headers.get('User-Agent')))
     if result is None:
         return error('invalid_pairing_code', 401)
-    return web.json_response({'access_token': result[0], 'device_id': result[1], 'expires_in': 30*86400}, status=201)
+    who = request.app[IDENTITY].authenticate(result[0], 'device')
+    language = request.app[STORE].db.execute('SELECT ui_language FROM accounts WHERE id=?', (who.account,)).fetchone()[0]
+    return web.json_response({'access_token': result[0], 'device_id': result[1], 'expires_in': 30*86400, 'ui_language': language}, status=201)
 
 
 async def devices(request):
     who = principal(request, browser_only=True)
-    rows = request.app[STORE].db.execute("SELECT device_id, created_at, expires_at FROM credentials WHERE account_id=? AND kind='device' AND expires_at>? ORDER BY created_at DESC", (who.account, int(time.time()))).fetchall()
-    return web.json_response({'devices': [dict(zip(('id', 'created_at', 'expires_at'), row)) for row in rows]})
+    rows = request.app[STORE].db.execute("SELECT device_id, created_at, expires_at, device_label FROM credentials WHERE account_id=? AND kind='device' AND expires_at>? ORDER BY created_at DESC", (who.account, int(time.time()))).fetchall()
+    return web.json_response({'devices': [dict(zip(('id', 'created_at', 'expires_at', 'label'), row)) for row in rows]})
 
 
 async def revoke(request):
@@ -226,8 +250,63 @@ async def unlink(request):
 
 async def history(request):
     who = principal(request)
-    rows = request.app[STORE].db.execute('SELECT id, state, speech_ms, stop_reason FROM calls WHERE account_id=? ORDER BY rowid DESC LIMIT 100', (who.account,)).fetchall()
-    return web.json_response({'calls': [dict(zip(('id', 'state', 'speech_ms', 'stop_reason'), row)) for row in rows]})
+    try:
+        return web.json_response(histories.calls(request.app[STORE], who.account, histories.page_number(request.query)))
+    except ValueError:
+        return error('invalid_page', 400)
+
+
+async def topups(request):
+    who = principal(request, browser_only=True)
+    try:
+        return web.json_response(histories.topups(request.app[STORE], who.account, histories.page_number(request.query)))
+    except ValueError:
+        return error('invalid_page', 400)
+
+
+async def owner_history(request):
+    who = principal(request, browser_only=True)
+    store = request.app[STORE]
+    if not histories.owner(store, who.account, request.app[SETTINGS]):
+        return error('owner_required', 403)
+    kind = request.match_info['kind']
+    if kind == 'summary':
+        return web.json_response(histories.summary(store))
+    try:
+        number = histories.page_number(request.query)
+    except ValueError:
+        return error('invalid_page', 400)
+    if kind == 'calls':
+        return web.json_response(histories.calls(store, None, number))
+    if kind == 'topups':
+        return web.json_response(histories.topups(store, None, number))
+    if kind == 'users':
+        return web.json_response(histories.users(store, number))
+    raise web.HTTPNotFound()
+
+
+async def owner_user(request):
+    who = principal(request, browser_only=True)
+    store = request.app[STORE]
+    if not histories.owner(store, who.account, request.app[SETTINGS]):
+        return error('owner_required', 403)
+    account_id = request.match_info['account']
+    try:
+        data = histories.user_summary(store, account_id)
+    except KeyError:
+        return error('user_not_found', 404)
+    kind = request.match_info.get('kind')
+    if kind is None:
+        return web.json_response(data)
+    try:
+        number = histories.page_number(request.query)
+    except ValueError:
+        return error('invalid_page', 400)
+    if kind == 'calls':
+        return web.json_response(histories.calls(store, account_id, number))
+    if kind == 'topups':
+        return web.json_response(histories.topups(store, account_id, number))
+    raise web.HTTPNotFound()
 
 
 async def calls_disabled(request):
@@ -258,16 +337,41 @@ async def voice_catalog(request):
 async def page(request):
     prefix = request.app[SETTINGS].prefix
     path = request.path[len(prefix):] or '/'
-    return web.Response(text=render(path, prefix), content_type='text/html', headers={
+    language = request.query.get('lang', request.cookies.get('ct_language', 'uk'))
+    if language not in SITE_LANGUAGES:
+        language = 'uk'
+    if path == '/account':
+        who = request.app[IDENTITY].authenticate(request.cookies.get(COOKIE, ''), 'browser')
+        if who:
+            request.app[STORE].db.execute('UPDATE accounts SET ui_language=? WHERE id=?', (language, who.account))
+    response = web.Response(text=render(path, prefix, language, request.app[LANGUAGE_COUNT]), content_type='text/html', headers={
         'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+    response.headers['Content-Language'] = language
+    response.set_cookie('ct_language', language, max_age=31536000, samesite='Lax',
+                        secure=request.app[SETTINGS].secure_cookie, path=prefix or '/', httponly=True)
+    return response
+
+
+def available_language_count(catalog):
+    """Count the verified full catalog used by current extension variants."""
+    path = catalog.with_name('voices.all.signed.json')
+    trust = Path(__file__).resolve().parents[1]/'local_component/call_translator_local/catalog-trust.json'
+    try:
+        if path.stat().st_size > 1024*1024:
+            return None
+        payload = verify_catalog(path.read_bytes(), json.loads(trust.read_text(encoding='utf-8')))
+        return len({voice['language'] for voice in payload['voices']
+                    if voice['language'] in CALL_LANGUAGES and voice.get('compatible') is not False})
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 async def asset(request):
     name = request.match_info['asset']
-    if name not in ('site.js', 'site.css'):
+    if name not in ('site.js', 'site.css', 'logo.svg'):
         raise web.HTTPNotFound()
     path = Path(__file__).parent/'static'/name
-    return web.Response(body=path.read_bytes(), content_type='text/javascript' if name.endswith('.js') else 'text/css')
+    return web.Response(body=path.read_bytes(), content_type={'.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml'}[path.suffix])
 
 
 def create_app(settings: Settings | None = None):
@@ -285,6 +389,9 @@ def create_app(settings: Settings | None = None):
         ('GET', '/health', health), ('GET', '/auth/google', login),
         ('GET', '/auth/google/callback', callback), ('POST', '/auth/logout', logout),
         ('GET', '/api/account', account), ('GET', '/api/calls', history),
+        ('GET', '/api/topups', topups), ('GET', '/api/owner/{kind}', owner_history),
+        ('GET', '/api/owner/users/{account}', owner_user),
+        ('GET', '/api/owner/users/{account}/{kind}', owner_user),
         ('POST', '/api/calls', calls_disabled), ('POST', '/api/devices/pair', pair),
         ('POST', '/api/devices/redeem', redeem), ('GET', '/api/devices', devices),
         ('POST', '/api/devices/unlink', unlink),
