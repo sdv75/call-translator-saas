@@ -9,7 +9,7 @@ from aiohttp import WSMsgType, web
 
 from .accounting import CallRejected
 from .providers import LANGUAGES
-from .speech import FRAME_BYTES, FRAME_MS, SpeechMeter
+from .speech import AudioGate, FRAME_BYTES, FRAME_MS, SpeechMeter
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +59,7 @@ async def serve_call(request, settings, store, identity, providers):
     socket = web.WebSocketResponse(max_msg_size=4096, heartbeat=10)
     await socket.prepare(request)
     call = None
+    meter = None
     streams = {}
     tasks = []
     reason = 'network_error'
@@ -87,6 +88,8 @@ async def serve_call(request, settings, store, identity, providers):
         for direction, language in (('outgoing', source), ('incoming', target)):
             streams[direction] = await providers.open_stt(call, direction, language)
         meter = SpeechMeter(store, call)
+        meter.flush_interval_ms = 2000
+        gates = {direction: AudioGate() for direction in ('outgoing', 'incoming')}
         clock = AudioClock()
         started = time.monotonic()
         await socket.send_json({'type': 'ready', 'call_id': call, 'sample_rate': 16000,
@@ -111,14 +114,22 @@ async def serve_call(request, settings, store, identity, providers):
                 direction = 'outgoing' if message.data[0] == 0 else 'incoming'
                 start = await clock.stamp_realtime(direction, lambda: int((time.monotonic()-started)*1000))
                 pcm = message.data[1:]
-                # Forward silence too; a failed send must not debit this frame.
-                await asyncio.wait_for(streams[direction].send(pcm), timeout=3)
+                # Gate long silence from STT while preserving pre/post-roll; a failed send must not debit this frame.
+                frames_to_send, send_keepalive = gates[direction].process(pcm)
+                for frame in frames_to_send:
+                    await asyncio.wait_for(streams[direction].send(frame), timeout=3)
+                if send_keepalive:
+                    await asyncio.wait_for(streams[direction].keepalive(), timeout=3)
                 meter.push(direction, pcm, start)
-                state, balance_reserve = store.db.execute('SELECT state,reserve_ms FROM calls WHERE id=?', (call,)).fetchone()
-                if state != 'active':
+                if not meter.active:
                     return 'balance_exhausted'
                 count += 1
-                if count % 50 == 0:
+                if count % 100 == 0:
+                    meter.flush()
+                    if not meter.active:
+                        return 'balance_exhausted'
+                    row = store.db.execute('SELECT reserve_ms FROM calls WHERE id=?', (call,)).fetchone()
+                    balance_reserve = row[0] if row else 0
                     await asyncio.wait_for(socket.send_json({'type': 'balance', 'balance_ms': store.balance(who.account)+balance_reserve}), timeout=5)
 
         async def translate(direction, language, translated_language):
@@ -196,6 +207,8 @@ async def serve_call(request, settings, store, identity, providers):
         if reason == 'user_stop':
             # Credit stops immediately. Text already sent to providers may still
             # finish for the LOCAL journal; no capture/replay is charged here.
+            if meter:
+                meter.flush()
             store.stop(call, 'user_stop')
             tasks[0].cancel()
             tasks[3].cancel()
@@ -219,6 +232,11 @@ async def serve_call(request, settings, store, identity, providers):
         for task in tasks:
             task.cancel()
         if call:
+            if meter:
+                try:
+                    meter.flush()
+                except Exception:
+                    pass
             store.stop(call, reason if reason != 'balance_exhausted' else 'user_stop')
         await asyncio.gather(*tasks, return_exceptions=True)
         await asyncio.gather(*(stream.close() for stream in streams.values()), return_exceptions=True)

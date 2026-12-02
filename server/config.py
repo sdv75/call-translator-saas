@@ -21,6 +21,11 @@ class Settings:
     google_client_secret: str = field(default='', repr=False)
     deepgram_key: str = field(default='', repr=False)
     groq_key: str = field(default='', repr=False)
+    openrouter_key: str = field(default='', repr=False)
+    translation_provider: str = 'groq'
+    translation_model: str = ''
+    translation_fallback_provider: str = ''
+    translation_fallback_model: str = ''
     experimental_audio: bool = False
     voice_catalog: Path = DEFAULT_CATALOG
     download_root: Path | None = None
@@ -37,8 +42,16 @@ class Settings:
             raise ValueError('Invalid CT_PORT')
         if bool(self.google_client_id) != bool(self.google_client_secret):
             raise ValueError('Configure both Google OAuth credentials')
-        if self.experimental_audio and not (self.deepgram_key and self.groq_key):
-            raise ValueError('Experimental audio requires new SaaS provider keys')
+        if self.translation_provider not in ('groq', 'openrouter'):
+            raise ValueError('Invalid CT_TRANSLATION_PROVIDER')
+        if self.translation_fallback_provider not in ('', 'groq', 'openrouter'):
+            raise ValueError('Invalid CT_TRANSLATION_FALLBACK_PROVIDER')
+        if self.experimental_audio:
+            keys = {'groq': self.groq_key, 'openrouter': self.openrouter_key}
+            if not (self.deepgram_key and keys[self.translation_provider]):
+                raise ValueError('Experimental audio requires new SaaS provider keys')
+            if self.translation_fallback_provider and not keys[self.translation_fallback_provider]:
+                raise ValueError('Fallback translation provider requires its API key')
 
     @property
     def prefix(self):
@@ -80,6 +93,11 @@ class Settings:
             google_client_secret=setting('CT_GOOGLE_CLIENT_SECRET', '', 'GOOGLE_CLIENT_SECRET'),
             deepgram_key=setting('CT_DEEPGRAM_KEY', '', 'DEEPGRAM_API_KEY'),
             groq_key=setting('CT_GROQ_KEY', '', 'GROQ_API_KEY'),
+            openrouter_key=setting('CT_OPENROUTER_KEY', '', 'OPENROUTER_API_KEY'),
+            translation_provider=setting('CT_TRANSLATION_PROVIDER', 'groq').strip().lower(),
+            translation_model=setting('CT_TRANSLATION_MODEL', '').strip(),
+            translation_fallback_provider=setting('CT_TRANSLATION_FALLBACK_PROVIDER', '').strip().lower(),
+            translation_fallback_model=setting('CT_TRANSLATION_FALLBACK_MODEL', '').strip(),
             experimental_audio=setting('CT_EXPERIMENTAL_AUDIO', '0') == '1',
             voice_catalog=Path(setting('CT_VOICE_CATALOG', str(DEFAULT_CATALOG))),
             download_root=Path(setting('CT_DOWNLOAD_ROOT')) if setting('CT_DOWNLOAD_ROOT') else None,

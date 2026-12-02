@@ -19,6 +19,7 @@ class FakeStream:
     def __init__(self, usage, call, direction, *, fail_send=False):
         self.usage, self.call, self.direction = usage, call, direction
         self.frames = []
+        self.keepalives = 0
         self.closed = False
         self.fail_send = fail_send
         self.queue = asyncio.Queue()
@@ -28,6 +29,9 @@ class FakeStream:
             raise ProviderFailed()
         self.frames.append(pcm)
         self.usage.stt_sent(f'{self.call}:{self.direction}:{len(self.frames)}', self.call, self.direction, 20)
+
+    async def keepalive(self):
+        self.keepalives += 1
 
     async def results(self):
         while True:
@@ -144,6 +148,22 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await socket.receive_json(timeout=5))['reason'], 'user_stop')
             await socket.close()
         self.assertEqual(self.app[STORE].balance(self.account), 299980)
+
+    async def test_long_silence_is_gated_with_keepalive(self):
+        with patch.object(AudioClock, 'stamp', side_effect=range(0, 280*20, 20)):
+            socket, _ = await self.connect()
+            # 80 warmup frames + 200 paused frames -> 1 keepalive, only 80 frames sent to STT.
+            for _ in range(280):
+                await socket.send_bytes(b'\x00'+bytes(FRAME_BYTES))
+            await socket.send_json({'type': 'stop'})
+            events = []
+            while not events or events[-1]['type'] != 'stopped':
+                events.append(await socket.receive_json(timeout=5))
+            self.assertEqual(events[-1]['reason'], 'user_stop')
+            await socket.close()
+        self.assertEqual(len(self.streams['outgoing'].frames), 80)
+        self.assertEqual(self.streams['outgoing'].keepalives, 1)
+        self.assertEqual(self.app[STORE].balance(self.account), 300000)
 
     async def test_device_revoke_stops_media(self):
         socket, _ = await self.connect()

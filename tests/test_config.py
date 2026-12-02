@@ -40,3 +40,29 @@ class DotenvTests(unittest.TestCase):
             with self.assertRaises(ValueError) as error:
                 Settings.from_env(path)
             self.assertNotIn('private-accidental-value', str(error.exception))
+
+    def test_openrouter_and_fallback_settings_validation(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {}, clear=True):
+            path = Path(temp)/'.env'
+            path.write_text(
+                'DEEPGRAM_API_KEY=dg-key\n'
+                'OPENROUTER_API_KEY=or-secret\n'
+                'GROQ_API_KEY=groq-secret\n'
+                'CT_TRANSLATION_PROVIDER=openrouter\n'
+                'CT_TRANSLATION_MODEL=google/gemini-2.5-flash-lite\n'
+                'CT_TRANSLATION_FALLBACK_PROVIDER=groq\n'
+                'CT_TRANSLATION_FALLBACK_MODEL=meta-llama/llama-4-scout-17b-16e-instruct\n'
+                'CT_EXPERIMENTAL_AUDIO=1\n',
+                encoding='utf-8',
+            )
+            settings = Settings.from_env(path)
+            self.assertEqual(settings.translation_provider, 'openrouter')
+            self.assertEqual(settings.translation_model, 'google/gemini-2.5-flash-lite')
+            self.assertEqual(settings.translation_fallback_provider, 'groq')
+            self.assertNotIn('or-secret', repr(settings))
+            self.assertNotIn('or-secret', str(summary(settings)))
+            with self.assertRaises(ValueError):
+                Settings(deepgram_key='dg', groq_key='gq', experimental_audio=True, translation_provider='openrouter')
+            with self.assertRaises(ValueError):
+                Settings(deepgram_key='dg', openrouter_key='or', experimental_audio=True,
+                         translation_provider='openrouter', translation_fallback_provider='groq')

@@ -15,6 +15,9 @@ class CallRejected(Exception):
     """A call cannot start without altering an existing call or balance."""
 
 
+MAX_ACTIVE_CALLS = 100
+
+
 class Accounting:
     def __init__(self, path: str | Path):
         self.path = Path(path).resolve() if str(path) != ':memory:' else None
@@ -94,7 +97,7 @@ class Accounting:
         with self.transaction():
             if self.db.execute("SELECT 1 FROM calls WHERE account_id=? AND state='active'", (account,)).fetchone():
                 raise CallRejected("account_busy")
-            if self.db.execute("SELECT count(*) FROM calls WHERE state='active'").fetchone()[0] >= 5:
+            if self.db.execute("SELECT count(*) FROM calls WHERE state='active'").fetchone()[0] >= MAX_ACTIVE_CALLS:
                 raise CallRejected("capacity")
             balance = self.balance(account)
             if balance == 0:
@@ -145,6 +148,38 @@ class Accounting:
             self.db.execute("UPDATE calls SET reserve_ms=?, speech_ms=speech_ms+? WHERE id=?", (reserve, charged, call))
             # Consumption transfers reserved credit into spent credit, so it has
             # zero effect on the available account balance.
+            if charged:
+                self.db.execute("INSERT INTO ledger(account_id, call_id, kind, amount_ms) VALUES (?, ?, 'consume', ?)", (account, call, -charged))
+            remaining = self.balance(account)
+            refill = min(5000-reserve, remaining)
+            if refill:
+                self._move(account, call, 'reserve', -refill)
+                reserve += refill
+                self.db.execute("UPDATE calls SET reserve_ms=? WHERE id=?", (reserve, call))
+            if reserve == 0 and self.balance(account) == 0:
+                self._stop(call, 'balance_exhausted')
+            return charged
+
+    def charge_speech(self, call: str, delta_ms: int) -> int:
+        """Atomically charge an already-merged speech duration delta in ms."""
+        if type(delta_ms) is not int or delta_ms < 0:
+            raise ValueError("Invalid speech delta")
+        with self.transaction():
+            row = self.db.execute("SELECT account_id, state, reserve_ms FROM calls WHERE id=?", (call,)).fetchone()
+            if row is None:
+                raise KeyError("Unknown call")
+            account, state, reserve = row
+            if state != 'active':
+                raise CallRejected("call_stopped")
+            if delta_ms == 0:
+                return 0
+            available = self.balance(account)
+            charged = min(delta_ms, reserve + available)
+            needed = max(0, charged - reserve)
+            if needed:
+                self._move(account, call, 'reserve', -needed)
+            reserve += needed - charged
+            self.db.execute("UPDATE calls SET reserve_ms=?, speech_ms=speech_ms+? WHERE id=?", (reserve, charged, call))
             if charged:
                 self.db.execute("INSERT INTO ledger(account_id, call_id, kind, amount_ms) VALUES (?, ?, 'consume', ?)", (account, call, -charged))
             remaining = self.balance(account)

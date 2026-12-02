@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
 
-from server.accounting import Accounting, CallRejected
+from server.accounting import Accounting, CallRejected, MAX_ACTIVE_CALLS
 
 
 class AccountingTests(unittest.TestCase):
@@ -71,7 +71,7 @@ class AccountingTests(unittest.TestCase):
         self.assertEqual(self.store.balance(self.account), 295000)
 
     def test_capacity_and_release(self):
-        calls = [self.store.start(self.store.register(f'sub-{i}')) for i in range(5)]
+        calls = [self.store.start(self.store.register(f'sub-{i}')) for i in range(MAX_ACTIVE_CALLS)]
         with self.assertRaisesRegex(CallRejected, 'capacity'):
             self.store.start(self.account)
         self.assertEqual(self.store.balance(self.account), 300000)

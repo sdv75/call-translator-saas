@@ -1,5 +1,25 @@
 # Передача контекста: Call Translator SaaS
 
+## 2026-12-02: STT VAD gate, 5-min silence timeout, 100-call batching, OpenRouter support, release 20261202-03
+
+Published https://ppsbot.pp.ua/call-translator-saas/ with release `20261202-03` (archive `build/vps-release-23.tar.gz`, SHA-256 `7c1f469829b625c274e71279fb6fe592bb83917293a0e4d2c4bcd31f8f15bb3f`, installer remains `build/installer-stage-15` / 0.1.12, native remains 0.1.4). Active LLM provider on VPS remains `groq` (`openai/gpt-oss-20b`) until production switch.
+
+Changes:
+- `server/speech.py`: added `AudioGate` (`webrtcvad.Vad(1)`, 400 ms pre-roll, 1600 ms post-roll/initial warmup, `KeepAlive` every 4 s of pause, 20 ms silence probe every 9 s) and reduced `SILENCE_TIMEOUT_MS` from 600000 ms (10 min) to 300000 ms (5 min).
+- `server/providers.py`: added `STTStream.keepalive()` sending `{"type": "KeepAlive"}`.
+- `server/streaming.py`: routed `outgoing` and `incoming` PCM frames through per-direction `AudioGate` instances before `streams[direction].send(...)` while keeping `SpeechMeter` billing (`Vad(2)`) unchanged.
+- `tests/test_speech.py`, `tests/test_providers.py`, `tests/test_streaming.py`: updated timeout assertions to 300000 ms and added tests for `AudioGate` pre-roll/post-roll/keepalive/probe, `STTStream.keepalive()`, and WebSocket silence gating.
+- `server/config.py`, `server/providers.py`, `.env.example`, `tests/test_config.py`, `tests/test_providers.py`: added `OPENROUTER_API_KEY` (`CT_OPENROUTER_KEY`), `CT_TRANSLATION_PROVIDER` (default `groq`), `CT_TRANSLATION_MODEL`, `CT_TRANSLATION_FALLBACK_PROVIDER`, and `CT_TRANSLATION_FALLBACK_MODEL`. OpenRouter sends `reasoning: {"effort": "none"}` (default `google/gemini-2.5-flash-lite`); Groq defaults to `openai/gpt-oss-20b`. Active default remains `groq` for testing; switching to OpenRouter + Groq fallback in production requires only `.env` variables.
+- `server/accounting.py`, `server/speech.py`, `server/providers.py`, `server/streaming.py`: raised `MAX_ACTIVE_CALLS` from 5 to 100; moved 20ms interval merging (`SpeechMeter`) and STT usage accumulation (`STTStream`) into memory with 2000ms batch flushes (`Accounting.charge_speech`, `SpeechMeter.flush`, `STTStream.flush_usage`), eliminating per-frame SQLite writes and `DELETE`/`INSERT` of `intervals` during calls.
+- Verified: `uv run python -m unittest discover -s tests` — 101 Python tests OK.
+- Verified VPS deployment exit 0 (`SaaS release healthy; legacy HTTPS health preserved.`) and public `uv run python -m tools.probe_vps_http` passed (`public_https=true`, `audio_enabled=true`, `sales_enabled=false`, signed catalogs 4/7, Google redirect/secure cookie, anonymous protection, WSS upgrade/auth, legacy healthy).
+- Verified 1st live RU <-> UK test call on VPS (`20261202-03`): wall `118.29s`, billed speech `44.74s` (37.8% speech), STT sent `162.18s` vs `236.58s` without gate (-31.4% STT), LLM `15` calls (`1592` in / `744` out, `481` reasoning, `0` retries), `stop_reason=user_stop`. Cross-checked against Groq CSV (15 calls, 1592 in, 744 out — exact match) and Deepgram logs (`00:01:18` = $0.00636, `00:01:24` = $0.00000 in log UI; effective test-account rate ~$0.0048-$0.0049/min). Conservative $0.0092/min cost ~$0.0251 (~$0.0337/speech_min), positive margin across $9/$29/$69 packages even at 62% silence. No live payment performed.
+- Added `docs/LIVE_CALL_TEST_PLAN.md` for live RU <-> UK call verification and cost measurement.
+- Verified live Deepgram `nova-3` streaming comparison (`build/vad-gate-test/*.wav`, real-time 20ms frames):
+  - `short_phrases.wav` (17.46s, 5.68s speech): 17.46s -> 13.46s STT (-22.9%), identical transcript, 0 errors.
+  - `quiet_speech.wav` (10.08s, 5.16s speech at 0.15 gain): 10.08s -> 8.98s STT (-10.9%), full phrases preserved without clipping, 0 errors.
+  - `long_pauses.wav` (19.10s, 4.92s speech, 12s pause): 19.10s -> 9.12s STT (-52.3%, 2 KeepAlives), no `NET-0002` disconnect, full second phrase recognized, 0 errors.
+
 ## 2026-12-02: UI/locale fixes, device OS/browser, owner topups column, release 20261202-02
 
 Published https://ppsbot.pp.ua/call-translator-saas/ with release `20261202-02` (archive `build/vps-release-22.tar.gz`, SHA-256 `cf0efd0de7765fb867402197b9310d1b1300cc3833c8722edbdb98d13fc94353`, installer `build/installer-stage-15`, native remains 0.1.4).
