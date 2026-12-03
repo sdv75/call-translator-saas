@@ -1,6 +1,38 @@
 """Website copy. Ukrainian is the default; no browser-language guessing."""
 
+from local_component.call_translator_local.language_data import LANGUAGE_DATA
+
 LANGUAGES = ('uk', 'ru', 'en')
+
+UK_LANGUAGE_NAMES = {
+    'ar': 'Арабська', 'bg': 'Болгарська', 'bn': 'Бенгальська', 'ca': 'Каталанська',
+    'cs': 'Чеська', 'da': 'Данська', 'de': 'Німецька', 'el': 'Грецька',
+    'en': 'Англійська', 'es': 'Іспанська', 'et': 'Естонська', 'fa': 'Перська',
+    'fi': 'Фінська', 'fr': 'Французька', 'he': 'Іврит', 'hi': 'Гінді',
+    'hu': 'Угорська', 'hy': 'Вірменська', 'id': 'Індонезійська', 'it': 'Італійська',
+    'ja': 'Японська', 'ka': 'Грузинська', 'kk': 'Казахська', 'ko': 'Корейська',
+    'lt': 'Литовська', 'lv': 'Латвійська', 'mr': 'Маратхі', 'ne': 'Непальська',
+    'nl': 'Нідерландська', 'no': 'Норвезька', 'pl': 'Польська', 'pt': 'Португальська',
+    'ro': 'Румунська', 'ru': 'Російська', 'sk': 'Словацька', 'sl': 'Словенська',
+    'sr': 'Сербська', 'sv': 'Шведська', 'te': 'Телугу', 'th': 'Тайська',
+    'tr': 'Турецька', 'uk': 'Українська', 'ur': 'Урду', 'vi': 'В’єтнамська',
+    'zh': 'Китайська',
+}
+
+
+def language_names(codes, language):
+    names = []
+    for code in codes:
+        item = LANGUAGE_DATA.get(code)
+        if not item:
+            continue
+        if language == 'uk':
+            names.append(UK_LANGUAGE_NAMES.get(code, item['name']))
+        elif language == 'ru':
+            names.append(item['label'])
+        else:
+            names.append(item['name'])
+    return sorted(names)
 
 # Each entry is Ukrainian, Russian, English. Missing translations fail loudly.
 COPY = {
@@ -14,6 +46,8 @@ COPY = {
     'hero_description': ('Ви та співрозмовник чуєте переклад мови.', 'Вы и собеседник слышите перевод речи.', 'You and the other person hear each other’s speech translated.'),
     'language_count': ('Зараз доступно {count} мов.', 'Сейчас доступно {count} языков.', 'Currently available in {count} languages.'),
     'language_unknown': ('Каталог мов тимчасово недоступний.', 'Каталог языков временно недоступен.', 'The language catalog is temporarily unavailable.'),
+    'show_languages': ('Показати всі {count} мов', 'Показать все {count} языков', 'Show all {count} languages'),
+    'languages_pair_note': ('Переклад працює між будь-якими двома мовами зі списку в обидва боки.', 'Перевод работает между любыми двумя языками из списка в обе стороны.', 'Translation works both ways between any two languages on the list.'),
     'trial': ('5 хвилин безкоштовно', '5 минут бесплатно', '5 minutes free'),
     'trial_hint': ('на пробу · без картки', 'на пробу · без карты', 'to try · no card needed'),
     'try_free': ('Спробувати безкоштовно', 'Попробовать бесплатно', 'Try for free'),
@@ -29,8 +63,9 @@ COPY = {
     'info': ('Інформація', 'Информация', 'Information'),
     'privacy': ('Конфіденційність', 'Конфиденциальность', 'Privacy'),
     'terms': ('Умови', 'Условия', 'Terms'),
+    'refund': ('Повернення', 'Возврат', 'Refunds'),
     'support': ('Підтримка', 'Поддержка', 'Support'),
-    'technical': ('Технічна версія', 'Техническая версия', 'Technical preview'),
+    'technical': ('Call Translator', 'Call Translator', 'Call Translator'),
     'footer': ('Розуміти одне одного — простіше.', 'Понимать друг друга — проще.', 'Understanding each other made easier.'),
     'demo': ('Приклад діалогу', 'Пример диалога', 'Example conversation'),
     'demo_title': ('Дві мови. Одна розмова.', 'Два языка. Один разговор.', 'Two languages. One conversation.'),
@@ -160,7 +195,7 @@ COPY = {
     'install_step_1': ('У кабінеті натисніть «Увійти через Google». Після першої реєстрації отримаєте 5 хвилин розмови безкоштовно — без картки та строку дії.', 'В кабинете нажмите «Войти через Google». После первой регистрации получите 5 минут речи бесплатно — без карты и срока действия.', 'Open your account and sign in with Google. Your first registration includes 5 free minutes of speech, with no card or expiry.'),
     'open_account': ('Відкрити кабінет', 'Открыть кабинет', 'Open your account'),
     'install_step_2': ('Установіть програму та розширення', 'Установите программу и расширение', 'Install the app and extension'),
-    'install_2a': ('У кабінеті завантажте інсталятор для Windows і запустіть файл CallTranslatorSetup.exe.', 'В кабинете скачайте установщик для Windows и запустите CallTranslatorSetup.exe.', 'Download the Windows installer from your account and run CallTranslatorSetup.exe.'),
+    'install_2a': ('У кабінеті завантажте інсталятор для Windows, закрийте Google Chrome і запустіть файл CallTranslatorSetup.exe.', 'В кабинете скачайте установщик для Windows, закройте Google Chrome и запустите CallTranslatorSetup.exe.', 'Download the Windows installer from your account, close Google Chrome and run CallTranslatorSetup.exe.'),
     'install_2b': ('Завершіть встановлення. Перед оновленням зупиніть переклад і закрийте Chrome.', 'Завершите установку. Перед обновлением остановите перевод и закройте Chrome.', 'Complete installation. Before updating, stop translation and close Chrome.'),
     'install_2c': ('Відкрийте chrome://extensions у Chrome. Увімкніть режим розробника та натисніть «Завантажити розпаковане розширення».', 'Откройте chrome://extensions в Chrome. Включите режим разработчика и нажмите «Загрузить распакованное расширение».', 'Open chrome://extensions in Chrome. Enable Developer mode and click “Load unpacked”.'),
     'install_2d': ('Виберіть папку extension у встановленому Call Translator. Якщо розширення вже додано, перезавантажте його.', 'Выберите папку extension в установленном Call Translator. Если расширение уже добавлено, перезагрузите его.', 'Select the extension folder in your Call Translator installation. If already installed, reload the extension.'),
@@ -200,23 +235,28 @@ COPY = {
     'privacy_heading': ('Розмова залишається вашою.', 'Разговор остаётся вашим.', 'Your conversation stays yours.'),
     'privacy_account': ('Зберігаємо Google-ідентифікатор, підтверджений email, баланс, операції, пристрої та статистику використання. Власник бачить статистику клієнтів. Вхід захищений серверною сесією.', 'Храним Google-идентификатор, подтверждённый email, баланс, операции, устройства и статистику использования. Владелец видит статистику клиентов. Вход защищён серверной сессией.', 'We store your Google identifier, verified email, balance, transactions, devices and usage statistics. The owner can view customer statistics. Sign-in uses a secure server session.'),
     'privacy_audio': ('Аудіо передається Speech-to-text API для розпізнавання, текст — LLM для перекладу. Озвучення працює на вашому комп’ютері. Сервер не зберігає аудіо й тексти розмов.', 'Аудио передаётся Speech-to-text API для распознавания, текст — LLM для перевода. Озвучка работает на вашем компьютере. Сервер не сохраняет аудио и тексты разговоров.', 'Audio is sent to a Speech-to-text API for recognition and text to an LLM for translation. Speech synthesis runs on your computer. The server does not store conversation audio or text.'),
-    'privacy_storage': ('Стенограми зберігаються на вашому пристрої. Плановий строк зберігання статистики — 90 днів; автоматичне очищення ще не підключено.', 'Стенограммы сохраняются на вашем устройстве. Плановый срок хранения статистики — 90 дней; автоматическая очистка ещё не подключена.', 'Transcripts are saved on your device. Usage statistics are planned to be kept for 90 days; automatic deletion is not yet implemented.'),
-    'privacy_draft': ('Повну політику з реквізитами оператора, контактом і підтвердженими умовами провайдерів опублікуємо до публічного пілоту.', 'Полную политику с реквизитами оператора, контактом и подтверждёнными условиями провайдеров опубликуем до публичного пилота.', 'A full policy with operator details, contact information and confirmed provider terms will be published before the public pilot.'),
+    'privacy_storage': ('Стенограми зберігаються лише на вашому пристрої. Статистика використання зберігається до 90 днів.', 'Стенограммы хранятся только на вашем устройстве. Статистика использования хранится до 90 дней.', 'Transcripts are stored only on your device. Usage statistics are retained for up to 90 days.'),
+    'privacy_contact': ('Питання щодо конфіденційності або видалення облікового запису надсилайте на support@calltranslator.net.', 'Вопросы о конфиденциальности или удалении аккаунта направляйте на support@calltranslator.net.', 'For privacy questions or account deletion requests, contact support@calltranslator.net.'),
     'account_data': ('Обліковий запис і статистика', 'Аккаунт и статистика', 'Account and statistics'),
     'audio_translation': ('Аудіо та переклад', 'Аудио и перевод', 'Audio and translation'),
     'transcripts': ('Стенограми', 'Стенограммы', 'Transcripts'),
-    'before_start': ('Перед початком', 'Перед началом', 'Before you start'),
-    'pilot_terms': ('Сервіс проходить пілотне тестування. Платні пакети поки недоступні.', 'Сервис проходит пилотное тестирование. Платные пакеты пока недоступны.', 'The service is in pilot testing. Paid packages are not yet available.'),
+    'before_start': ('Умови використання', 'Условия использования', 'Terms of Service'),
+    'operator_terms': ('Сервіс Call Translator надає передплачені пакети хвилин розмовного перекладу без строку дії.', 'Сервис Call Translator предоставляет предоплаченные пакеты минут голосового перевода без срока действия.', 'Call Translator provides prepaid speech-translation minute packages with no expiry.'),
     'trial_policy': ('Після реєстрації один раз нараховується 5 хвилин розмови без строку дії. Паузи безкоштовні.', 'После регистрации один раз начисляется 5 минут речи без срока действия. Паузы бесплатны.', 'Registration includes a one-time grant of 5 speech minutes with no expiry. Pauses are free.'),
     'service_terms': ('Windows, Google Chrome і Google Meet. Дві мови та один активний дзвінок на обліковий запис. Переклад може містити помилки. Отримайте необхідну згоду учасників на передачу аудіо.', 'Windows, Google Chrome и Google Meet. Два языка и один активный звонок на аккаунт. Перевод может содержать ошибки. Получите необходимое согласие участников на передачу аудио.', 'Windows, Google Chrome and Google Meet. Two languages and one active call per account. Translation may contain errors. Obtain the necessary consent from participants to transmit audio.'),
     'failure_terms': ('При технічному збої переклад і списання зупиняються. Повторний запуск — вручну.', 'При техническом сбое перевод и списание останавливаются. Повторный запуск — вручную.', 'Translation and charging stop during technical failures. Restart manually.'),
-    'terms_draft': ('Повні умови, реквізити оператора та порядок повернень опублікуємо перед продажами.', 'Полные условия, реквизиты оператора и порядок возвратов опубликуем перед продажами.', 'Full terms, operator details and refund rules will be published before sales open.'),
-    'support_heading': ('Повернемось до розмови.', 'Вернёмся к разговору.', 'Let’s get back to your conversation.'),
+    'terms_contact': ('Контакт підтримки: support@calltranslator.net. Умови повернення описані на окремій сторінці.', 'Контакт поддержки: support@calltranslator.net. Условия возврата описаны на отдельной странице.', 'Support contact: support@calltranslator.net. Refund rules are described on the Refund Policy page.'),
+    'refund_heading': ('Політика повернення', 'Политика возврата', 'Refund Policy'),
+    'refund_no_expiry': ('Куплені пакети хвилин не мають строку дії та залишаються на вашому внутрішньому балансі до повного використання.', 'Купленные пакеты минут не имеют срока действия и остаются на вашем внутреннем балансе до полного использования.', 'Purchased minute packages have no expiry date and remain on your internal balance until used.'),
+    'refund_unused': ('Якщо пакет хвилин не використовувався (0 секунд списано після покупки), повернення коштів можливе за запитом на support@calltranslator.net протягом 14 днів з дати покупки.', 'Если пакет минут не использовался (0 секунд списано после покупки), возврат средств возможен по запросу на support@calltranslator.net в течение 14 дней с даты покупки.', 'If a minute package has not been used (0 seconds charged after purchase), a full refund is available within 14 days of purchase by emailing support@calltranslator.net.'),
+    'refund_partial': ('Якщо пакет уже почав використовуватися, невикористаний залишок коштів з внутрішнього рахунку не повертається — хвилини зберігаються на балансі та доступні в будь-який момент.', 'Если пакет уже начал использоваться, неиспользованный остаток средств с внутреннего счёта не возвращается — минуты сохраняются на балансе и доступны в любой момент.', 'Once a package has been partially used, the remaining internal balance is non-refundable and remains available on your account indefinitely.'),
+    'refund_tech': ('У разі підтвердженого технічного збою на боці сервісу помилково списані хвилини повертаються на ваш внутрішній баланс.', 'В случае подтверждённого технического сбоя на стороне сервиса ошибочно списанные минуты возвращаются на ваш внутрішній баланс.', 'In the event of a verified service-side technical failure, erroneously charged minutes are credited back to your internal balance.'),
+    'support_heading': ('Підтримка', 'Поддержка', 'Support'),
     'stopped_question': ('Переклад зупинився', 'Перевод остановился', 'Translation stopped'),
     'stopped_answer': ('Перевірте інтернет і наявність обох голосів. Розширення повертає звичайний мікрофон і показує причину зупинки. Увімкніть переклад повторно вручну.', 'Проверьте интернет и наличие обоих голосов. Расширение возвращает обычный микрофон и показывает причину остановки. Включите перевод повторно вручную.', 'Check your internet and that both voices are installed. The extension restores your normal microphone and shows why it stopped. Turn translation on again manually.'),
     'second_question': ('Другий дзвінок не запускається', 'Второй звонок не запускается', 'A second call will not start'),
     'second_answer': ('В обліковому записі може бути один дзвінок. Завершіть переклад на іншому комп’ютері та спробуйте ще раз. Другий запуск не перериває перший.', 'На аккаунте может идти один звонок. Завершите перевод на другом компьютере и попробуйте снова. Второй запуск не прерывает первый.', 'One call can run per account. Stop translation on the other computer and try again. A second start does not interrupt the first call.'),
-    'support_pending': ('Публічний контакт підтримки ще не налаштовано.', 'Публичный контакт поддержки ещё не настроен.', 'A public support contact is not set up yet.'),
+    'support_contact_label': ('Зв’язатися з підтримкою:', 'Связаться с поддержкой:', 'Contact support:'),
     'meta': ('Двосторонній голосовий онлайн-переклад у Google Meet. Windows і Chrome. 5 хвилин безкоштовно. Вхід через Google.', 'Двухсторонний голосовой онлайн-перевод в Google Meet. Windows и Chrome. 5 минут бесплатно. Вход через Google.', 'Two-way online voice translation in Google Meet. Windows and Chrome. 5 minutes free. Sign in with Google.'),
 }
 

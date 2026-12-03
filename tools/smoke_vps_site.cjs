@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
 const {chromium}=require('../.tools/browser-qa/node_modules/playwright');
-const base='https://ppsbot.pp.ua/call-translator-saas';
+const base='https://calltranslator.net';
 let phase='launch';
 const networkErrors=[];
 async function main(){
@@ -17,7 +17,7 @@ async function main(){
     phase='account-ui';
     await page.locator('#signed-out').waitFor({state:'visible',timeout:30000});
     const login=await page.locator('#google-login').getAttribute('href');
-    if(login!=='/call-translator-saas/auth/google')throw Error('Account login path differs');
+    if(login!=='/auth/google')throw Error('Account login path differs');
     phase='account-screenshot';
     await page.screenshot({path:'build/vps-account-preview.png',fullPage:true});
     const report={vps_browser_account_rendered:true,google_login_button_visible:true,

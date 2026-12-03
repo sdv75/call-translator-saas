@@ -4,7 +4,7 @@ import json
 import re
 from html import escape
 
-from .locales import LANGUAGES, messages
+from .locales import LANGUAGES, language_names, messages
 
 
 def table(kind, title, headings, *, note='call_note'):
@@ -41,7 +41,7 @@ def summary_cards(prefix, fields):
 PAGES = {
     '/': ('home_title', '''
       <section class="hero"><div class="hero-copy"><p class="eyebrow"><span class="live-dot"></span>Windows · Chrome · Google Meet</p>
-      <h1 class="stacked-title"><span>{{hero_voice}}</span><span>{{hero_two_way}}</span><span>{{hero_online}}</span></h1><p class="lead">{{hero_description}}<br><span id="language-count">{{language_availability}}</span></p>
+      <h1 class="stacked-title"><span>{{hero_voice}}</span><span>{{hero_two_way}}</span><span>{{hero_online}}</span></h1><p class="lead">{{hero_description}}<br><span id="language-count">{{language_availability}}</span></p>{languages_list}
       <div class="trial-note"><strong>{{trial}}</strong><span>{{trial_hint}}</span></div>
       <div class="actions"><a class="button" href="{base}/auth/google">{{try_free}} ↗</a><a class="text-link" href="{base}/install">{{how_install}} →</a></div>
       <p class="microcopy">{{google_only}}</p><div class="compatibility"><span>Windows</span><span>Google Chrome</span><span>Google Meet</span></div></div>
@@ -91,29 +91,37 @@ PAGES = {
       <section class="section-block"><h2>{{useful}}</h2><div class="install-guide"><details><summary>{{transcripts_question}}</summary><div><p>{{transcripts_answer}}</p></div></details><details><summary>{{voices_question}}</summary><div><p>{{voices_answer}}</p></div></details></div></section>'''),
     '/pricing': ('pricing', '''
       <p class="eyebrow">{{pricing}}</p><h1>{{pricing_heading}}<br><span>{{pricing_heading_2}}</span></h1><p class="lead">{{pricing_lead}}</p>
-      <p class="subtle">{{plans_preview}}</p><div class="pricing-grid"><article class="trial-plan"><span class="trial-pill">{{available_now}}</span><h2>{{try}}</h2><div class="plan-price">5 <span>{{minutes}}</span></div><p class="plan-cost">{{free}}</p><ul class="check-list"><li>{{once_google}}</li><li>{{no_expiry}}</li><li>{{use_in_parts}}</li></ul><a class="button" href="{base}/auth/google">{{try_free}} ↗</a></article>''' + ''.join(
-          f'<article class="panel paid-plan"><h2>{minutes} {{{{minutes}}}}</h2><div class="package-price">${price}</div><p>{{{{package_terms}}}}</p><p>{{{{pricing_lead}}}}</p><button type="button" disabled>{{{{plan_buy}}}}</button></article>'
+      <div class="pricing-grid"><article class="trial-plan"><span class="trial-pill">{{available_now}}</span><h2>{{try}}</h2><div class="plan-price">5 <span>{{minutes}}</span></div><p class="plan-cost">{{free}}</p><ul class="check-list"><li>{{once_google}}</li><li>{{no_expiry}}</li><li>{{use_in_parts}}</li></ul><a class="button" href="{base}/auth/google">{{try_free}} ↗</a></article>''' + ''.join(
+          f'<article class="panel paid-plan"><h2>{minutes} {{{{minutes}}}}</h2><div class="package-price">${price}</div><p>{{{{package_terms}}}}</p><p>{{{{pricing_lead}}}}</p><a class="button" href="{{base}}/account">{{{{plan_buy}}}} ↗</a></article>'
           for minutes, price in ((100, 9), (500, 29), (1500, 69))) + '''</div><p class="billing-note">{{billing_note}}</p>'''),
-    '/privacy': ('privacy', '''<p class="eyebrow">{{privacy}}</p><h1>{{privacy_heading}}</h1><h2>{{account_data}}</h2><p>{{privacy_account}}</p><h2>{{audio_translation}}</h2><p>{{privacy_audio}}</p><h2>{{transcripts}}</h2><p>{{privacy_storage}}</p><p class="subtle">{{privacy_draft}}</p>'''),
-    '/terms': ('terms', '''<p class="eyebrow">{{technical}}</p><h1>{{before_start}}</h1><p>{{pilot_terms}}</p><h2>{{trial_kind}}</h2><p>{{trial_policy}}</p><h2>{{about}}</h2><p>{{service_terms}}</p><p>{{failure_terms}}</p><p class="subtle">{{terms_draft}}</p>'''),
-    '/support': ('support', '''<p class="eyebrow">{{support}}</p><h1>{{support_heading}}</h1><div class="install-guide"><details open><summary>{{stopped_question}}</summary><div><p>{{stopped_answer}}</p></div></details><details><summary>{{second_question}}</summary><div><p>{{second_answer}}</p></div></details></div><p><a class="text-link" href="{base}/install">{{guide}} →</a></p><p class="subtle">{{support_pending}}</p>'''),
+    '/privacy': ('privacy', '''<p class="eyebrow">{{privacy}}</p><h1>{{privacy_heading}}</h1><h2>{{account_data}}</h2><p>{{privacy_account}}</p><h2>{{audio_translation}}</h2><p>{{privacy_audio}}</p><h2>{{transcripts}}</h2><p>{{privacy_storage}}</p><p>{{privacy_contact}}</p>'''),
+    '/terms': ('terms', '''<p class="eyebrow">{{terms}}</p><h1>{{before_start}}</h1><p>{{operator_terms}}</p><h2>{{trial_kind}}</h2><p>{{trial_policy}}</p><h2>{{about}}</h2><p>{{service_terms}}</p><p>{{failure_terms}}</p><p>{{terms_contact}} <a class="text-link" href="{base}/refund">{{refund}} →</a></p>'''),
+    '/refund': ('refund', '''<p class="eyebrow">{{refund}}</p><h1>{{refund_heading}}</h1><p>{{refund_no_expiry}}</p><p>{{refund_unused}}</p><p>{{refund_partial}}</p><p>{{refund_tech}}</p>'''),
+    '/support': ('support', '''<p class="eyebrow">{{support}}</p><h1>{{support_heading}}</h1><div class="install-guide"><details open><summary>{{stopped_question}}</summary><div><p>{{stopped_answer}}</p></div></details><details><summary>{{second_question}}</summary><div><p>{{second_answer}}</p></div></details></div><p>{{support_contact_label}} <a class="text-link" href="mailto:support@calltranslator.net">support@calltranslator.net</a></p><p><a class="text-link" href="{base}/install">{{guide}} →</a></p>'''),
 }
 
 
-def render(page: str, base: str, language='uk', language_count=None):
+def render(page: str, base: str, language='uk', language_count=None, language_codes=None):
     language = language if language in LANGUAGES else 'uk'
     copy = messages(language)
-    copy['language_availability'] = (copy['language_count'].format(count=language_count)
-                                     if language_count is not None else copy['language_unknown'])
+    count = len(language_codes) if language_codes is not None else language_count
+    copy['language_availability'] = (copy['language_count'].format(count=count)
+                                     if count is not None else copy['language_unknown'])
+    if language_codes:
+        items = ''.join(f'<li>{escape(name)}</li>' for name in language_names(language_codes, language))
+        show = escape(copy['show_languages'].format(count=len(language_codes)))
+        languages_list = f'<details class="languages-details"><summary>{show}</summary><p class="microcopy">{{{{languages_pair_note}}}}</p><ul class="language-pills">{items}</ul></details>'
+    else:
+        languages_list = ''
     safe_base = escape(base, quote=True)
     title, content = PAGES[page]
     nav = ''.join(f'<a href="{safe_base}{path}?lang={language}"' + (' aria-current="page"' if page == path else '') + f'>{{{{{key}}}}}{" ↗" if path == "/account" else ""}</a>'
                   for path, key in (('/install', 'install'), ('/pricing', 'pricing'), ('/account', 'account_short')))
     switcher = ''.join(f'<a href="{safe_base}{page}?lang={code}" lang="{code}" hreflang="{code}"' + (' aria-current="true"' if code == language else '') + f'>{label}</a>'
                       for code, label in (('uk', 'УКР'), ('ru', 'РУС'), ('en', 'ENG')))
-    content = content.replace('{base}', safe_base).replace('{demo_lang}', 'ru' if language == 'ru' else 'uk')
+    content = content.replace('{base}', safe_base).replace('{demo_lang}', 'ru' if language == 'ru' else 'uk').replace('{languages_list}', languages_list)
     # Keep the selection across internal navigation; auth and download URLs remain unchanged.
-    content = re.sub(r'(href="' + re.escape(safe_base) + r'/(?:account|install|pricing))"', rf'\1?lang={language}"', content)
+    content = re.sub(r'(href="' + re.escape(safe_base) + r'/(?:account|install|pricing|privacy|terms|refund|support))"', rf'\1?lang={language}"', content)
     html = f'''<!doctype html><html lang="{language}" data-base="{safe_base}"><head>
       <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="{{{{meta}}}}">
       <title>{escape(copy[title])} — Call Translator</title><link rel="icon" href="{safe_base}/assets/logo.svg" type="image/svg+xml">
@@ -121,7 +129,7 @@ def render(page: str, base: str, language='uk', language_count=None):
       <a class="skip-link" href="#main">{{{{skip}}}}</a><header class="site-header"><a class="brand" href="{safe_base}/?lang={language}" aria-label="Call Translator"><img src="{safe_base}/assets/logo.svg" width="38" height="38" alt=""><span>Call<span class="brand-light">Translator</span></span></a>
       <div class="header-links"><nav aria-label="{{{{nav}}}}">{nav}</nav><nav class="language-switcher" aria-label="{{{{site_language}}}}">{switcher}</nav></div></header>
       <main id="main" class="{'home' if page == '/' else 'account-page' if page == '/account' else 'content-page'}">{content}</main>
-      <footer><div><a class="footer-brand" href="{safe_base}/?lang={language}">Call Translator</a><p>{{{{footer}}}}</p><small>{{{{technical}}}}</small></div><nav aria-label="{{{{info}}}}"><a href="{safe_base}/privacy?lang={language}">{{{{privacy}}}}</a><a href="{safe_base}/terms?lang={language}">{{{{terms}}}}</a><a href="{safe_base}/support?lang={language}">{{{{support}}}}</a></nav></footer></body></html>'''
+      <footer><div><a class="footer-brand" href="{safe_base}/?lang={language}">Call Translator</a><p>{{{{footer}}}}</p><small>support@calltranslator.net</small></div><nav aria-label="{{{{info}}}}"><a href="{safe_base}/privacy?lang={language}">{{{{privacy}}}}</a><a href="{safe_base}/terms?lang={language}">{{{{terms}}}}</a><a href="{safe_base}/refund?lang={language}">{{{{refund}}}}</a><a href="{safe_base}/support?lang={language}">{{{{support}}}}</a></nav></footer></body></html>'''
     html = re.sub(r'\{\{([a-z_][a-z_0-9]*)\}\}', lambda match: escape(copy[match[1]], quote=True), html)
     payload = '<template id="site-messages">' + escape(json.dumps(copy, ensure_ascii=False)) + '</template>'
     return html.replace('</body>', payload + '</body>')

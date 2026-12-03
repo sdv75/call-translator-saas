@@ -30,11 +30,11 @@ async function main(){
     },JSON.parse(fs.readFileSync(path.join(root,'catalog/voices.all.signed.json'),'utf8')));
     const extension=worker.url().replace(/background\.js$/,'');
     const cabinet=await context.newPage();
-    await cabinet.route('https://ppsbot.pp.ua/call-translator-saas/account*',route=>{
+    await cabinet.route('https://calltranslator.net/account*',route=>{
       const language=new URL(route.request().url()).searchParams.get('lang');
       return route.fulfill({contentType:'text/html',body:`<!doctype html><html lang="${language}"><body>Cabinet fixture</body></html>`});
     });
-    await cabinet.goto('https://ppsbot.pp.ua/call-translator-saas/account?lang=en');
+    await cabinet.goto('https://calltranslator.net/account?lang=en');
     await cabinet.waitForFunction(()=>document.documentElement.lang==='en');
     const popup=await context.newPage();await popup.setViewportSize({width:440,height:1000});
     await popup.goto(extension+'popup.html');
@@ -48,7 +48,7 @@ async function main(){
     assert.equal(await popup.locator('.original').innerText(),'Настройка');
     assert.equal(await popup.locator('.translated').innerText(),'Включить перевод');
     for(const language of ['ru','uk','en']){
-      await cabinet.goto('https://ppsbot.pp.ua/call-translator-saas/account?lang='+language);
+      await cabinet.goto('https://calltranslator.net/account?lang='+language);
       await popup.waitForFunction(language=>document.documentElement.lang===language,language);
       assert.equal(await popup.locator('#view-settings').innerText(),{ru:'Настройка',uk:'Налаштування',en:'Settings'}[language]);
       assert.equal(await popup.locator('.original').innerText(),'Настройка');

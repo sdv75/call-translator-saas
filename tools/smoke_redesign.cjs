@@ -27,7 +27,7 @@ async function main(fixture) {
     for (const language of ['uk', 'ru', 'en']) {
       for (const width of [1440, 390, 320]) {
         await page.setViewportSize({width, height: 1000});
-        for (const route of ['/', '/install', '/pricing', '/account', '/support', '/privacy', '/terms']) {
+        for (const route of ['/', '/install', '/pricing', '/account', '/support', '/privacy', '/terms', '/refund']) {
           await page.goto(fixture.base + route + '?lang=' + language);
           await noOverflow(); assert.equal(await page.locator('h1').count(), 1);
           assert.equal(await page.locator('html').getAttribute('lang'), language);
@@ -48,11 +48,8 @@ async function main(fixture) {
             if (width === 1440) await screenshot(`build/redesign-install-${language}.png`);
           }
           if (route === '/pricing') {
-            assert.equal(await page.locator('.paid-plan button:disabled').count(), 3);
+            assert.equal(await page.locator('.paid-plan a.button').count(), 3);
             assert.deepEqual(await page.locator('.package-price').allTextContents(), ['$9', '$29', '$69']);
-            const before = page.url();
-            await page.locator('.paid-plan button').first().dispatchEvent('click');
-            assert.equal(page.url(), before);
             if (width === 1440) await screenshot(`build/redesign-pricing-${language}.png`);
           }
           if (route === '/account') await page.locator('#signed-out').waitFor({state: 'visible'});

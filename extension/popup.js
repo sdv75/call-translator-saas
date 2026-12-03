@@ -56,6 +56,7 @@ async function refresh(){
   try{
     const state=await request('state');linked=state.connected;
     CTI18n.setLanguage(state.ui_language);
+    el('diagnostics').hidden=state.is_owner!==true;
     el('pairing').hidden=linked;el('account').hidden=!linked;
     if(linked){const seconds=Math.floor(state.balance_ms/1000);el('balance').textContent=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
       el('call').textContent=state.active_call?CTI18n.t('Есть активный звонок.'):CTI18n.t('Нет активного звонка.');status(CTI18n.t('Аккаунт подключён.'));}

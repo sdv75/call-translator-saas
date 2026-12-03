@@ -1,5 +1,33 @@
 # Передача контекста: Call Translator SaaS
 
+## 2026-12-03: Updated /install Chrome-close notice, release 20261203-03
+
+Published https://calltranslator.net with release `20261203-03` (archive `build/vps-release-27.tar.gz`, SHA-256 `1c939d5f7e4dadcb2996355f2de9ebe186ab06082f7d5c4799c7256f1661d923`, installer remains `build/installer-stage-17` / 0.1.14).
+- `server/locales.py`: updated `install_2a` across `uk`/`ru`/`en` to instruct closing Google Chrome before running `CallTranslatorSetup.exe`.
+- Verified: 101 Python tests OK; live `https://calltranslator.net/install?lang=ru` and `tools.probe_vps_http` OK.
+
+## 2026-12-03: Owner-only diagnostics in extension and 29-language list on home page, release 20261203-02
+
+Published https://calltranslator.net with release `20261203-02` (archive `build/vps-release-26.tar.gz`, SHA-256 `b39c739b8f370fdcfac29a25bd1b01b242a844000b572d0d7b7ce0a2d0c8aa15`, installer `build/installer-stage-17` / 0.1.14, native remains 0.1.4).
+
+Changes:
+- `server/app.py`: `/api/account` now includes `is_owner` for device-token requests as well as browser sessions; `available_languages` returns verified catalog language codes (`LANGUAGE_CODES`).
+- `extension/popup.html`, `extension/conversation.html`, `extension/background.js`, `extension/popup.js`, `extension/conversation-window.js`, `extension/manifest.json`, `installer/CallTranslator.iss`: hid the `<details id="diagnostics">` ("Translation speed") block by default in both popup and conversation windows, showing it only when `state.is_owner === true`; bumped extension/installer version to `0.1.14`.
+- `server/pages.py`, `server/locales.py`, `server/static/site.css`: added expandable 29-language list (`<details class="languages-details">`) on `/` with localized language names (`uk`/`ru`/`en`) derived from `voices.all.signed.json` + `languages.json` and a two-way pair note.
+- `tests/test_site_locales.py`: added localized language pill assertions for `uk`/`ru`/`en`.
+- Verified: 101 Python tests OK, all `extension/test-*.cjs` suites OK, Chrome `smoke_redesign` and `smoke_extension_locale` OK.
+
+## 2026-12-03: Domain migration to calltranslator.net and MoR-ready public pages, release 20261203-01
+
+Published https://calltranslator.net with release `20261203-01` (archive `build/vps-release-25.tar.gz`, SHA-256 `e000811284d06650aeb156120c1301b5edbca6c749369ca42414120ddaa2bb58`, installer `build/installer-stage-16` / 0.1.13, native remains 0.1.4). Removed `https://ppsbot.pp.ua/call-translator-saas/` nginx include; legacy `https://ppsbot.pp.ua/call-translator/` preserved.
+
+Changes:
+- `server/pages.py`, `server/locales.py`: updated `/pricing`, `/privacy`, `/terms`, `/support` and footer across `uk`/`ru`/`en` for Paddle/Creem review (removed draft/pilot notices, replaced disabled pricing buttons with `/account` links, added `support@calltranslator.net` contact), and added `/refund` (no-expiry balance, 14-day refund for unused packages, non-refundable once partially used, internal balance credit on verified service failures).
+- `extension/service-config.js`, `extension/manifest.json`, `installer/CallTranslator.iss`: switched service origin to `https://calltranslator.net` and bumped version to `0.1.13`.
+- `deploy/nginx.ssl.conf_call-translator-saas`, `deploy/install-release.sh`, `deploy/environment.example`: configured Hestia custom include on `calltranslator.net` (`location = /`, `location ^~ /assets/`, `location ^~ /download/`, `location ~ ^/(?!\.well-known/|error/)`), updated `/etc/call-translator-saas.env` `CT_PUBLIC_URL=https://calltranslator.net`, and updated health checks.
+- `tests/test_site_locales.py`, `tools/probe_vps_http.py`, `tools/smoke_published_design.cjs`, `tools/smoke_redesign.cjs`, `tools/smoke_vps_site.cjs`, `tools/smoke_extension_locale.cjs`: updated URLs and pricing/refund assertions.
+- Verified: 101 Python tests OK; all `extension/test-*.cjs` suites OK; Chrome `smoke_extension_locale` and `smoke_redesign` (including `/refund`) OK; live `tools.probe_vps_http` and `smoke_published_design.cjs` on `https://calltranslator.net` OK (`public_https=true`, `google_redirect_and_secure_cookie_verified=true`, `https_websocket_upgrade_and_auth_verified=true`, `legacy_health_ok=true`, `old_saas=404`). No live Google login, Meet call, or payment performed.
+
 ## 2026-12-02: STT VAD gate, 5-min silence timeout, 100-call batching, OpenRouter support, release 20261202-03
 
 Published https://ppsbot.pp.ua/call-translator-saas/ with release `20261202-03` (archive `build/vps-release-23.tar.gz`, SHA-256 `7c1f469829b625c274e71279fb6fe592bb83917293a0e4d2c4bcd31f8f15bb3f`, installer remains `build/installer-stage-15` / 0.1.12, native remains 0.1.4). Active LLM provider on VPS remains `groq` (`openai/gpt-oss-20b`) until production switch.

@@ -2,7 +2,7 @@
 // Real public website checks, using a new browser context without customer accounts.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const {chromium} = require('../.tools/browser-qa/node_modules/playwright');
-const base = 'https://ppsbot.pp.ua/call-translator-saas';
+const base = 'https://calltranslator.net';
 async function main() {
   const executablePath = [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)']].filter(Boolean)
     .map(root => path.join(root, 'Google/Chrome/Application/chrome.exe')).find(file => fs.existsSync(file));
@@ -30,7 +30,7 @@ async function main() {
         assert.equal(await page.locator('.value-strip>div').last().locator('strong').innerText(), t.confidential);
         await page.goto(base+'/pricing?lang='+language);
         assert.deepEqual(await page.locator('.package-price').allTextContents(), ['$9', '$29', '$69']);
-        assert.equal(await page.locator('.paid-plan button:disabled').count(), 3);
+        assert.equal(await page.locator('.paid-plan a.button').count(), 3);
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       }
     }

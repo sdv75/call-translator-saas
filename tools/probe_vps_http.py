@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 from aiohttp import ClientSession, ClientTimeout
 from local_component.call_translator_local.catalog import canonical, verify
 
-BASE='https://ppsbot.pp.ua/call-translator-saas'
+BASE='https://calltranslator.net'
 
 
 async def probe():

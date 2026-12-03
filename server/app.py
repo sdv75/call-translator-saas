@@ -32,6 +32,7 @@ LIMITS = web.AppKey('limits', dict)
 PROVIDERS = web.AppKey('providers', Providers)
 INSTALLER = web.AppKey('installer', Path)
 LANGUAGE_COUNT = web.AppKey('language_count', int)
+LANGUAGE_CODES = web.AppKey('language_codes', tuple)
 COOKIE = 'ct_session'
 LOGIN_COOKIE = 'ct_login'
 
@@ -71,7 +72,8 @@ async def resources(app):
         store.recover_after_restart()
         app[STORE] = store
         app[IDENTITY] = Identity(store)
-        app[LANGUAGE_COUNT] = available_language_count(settings.voice_catalog)
+        app[LANGUAGE_CODES] = available_languages(settings.voice_catalog)
+        app[LANGUAGE_COUNT] = None if app[LANGUAGE_CODES] is None else len(app[LANGUAGE_CODES])
         async with ClientSession(timeout=ClientTimeout(total=15)) as session:
             app[OIDC] = GoogleOIDC(settings, session)
             app[PROVIDERS] = Providers(settings, session, Usage(store))
@@ -176,10 +178,10 @@ async def account(request):
     reserve = active[1] if active else 0
     data = {'account_id': who.account, 'balance_ms': store.balance(who.account)+reserve,
             'reserved_ms': reserve, 'active_call': active[0] if active else None,
-            'ui_language': store.db.execute('SELECT ui_language FROM accounts WHERE id=?', (who.account,)).fetchone()[0]}
+            'ui_language': store.db.execute('SELECT ui_language FROM accounts WHERE id=?', (who.account,)).fetchone()[0],
+            'is_owner': histories.owner(store, who.account, request.app[SETTINGS])}
     if who.kind == 'browser':
         data['csrf_token'] = who.csrf
-        data['is_owner'] = histories.owner(store, who.account, request.app[SETTINGS])
         data['email'] = store.db.execute('SELECT email FROM accounts WHERE id=?', (who.account,)).fetchone()[0]
     return web.json_response(data)
 
@@ -344,7 +346,7 @@ async def page(request):
         who = request.app[IDENTITY].authenticate(request.cookies.get(COOKIE, ''), 'browser')
         if who:
             request.app[STORE].db.execute('UPDATE accounts SET ui_language=? WHERE id=?', (language, who.account))
-    response = web.Response(text=render(path, prefix, language, request.app[LANGUAGE_COUNT]), content_type='text/html', headers={
+    response = web.Response(text=render(path, prefix, language, request.app[LANGUAGE_COUNT], request.app[LANGUAGE_CODES]), content_type='text/html', headers={
         'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
     response.headers['Content-Language'] = language
     response.set_cookie('ct_language', language, max_age=31536000, samesite='Lax',
@@ -352,18 +354,24 @@ async def page(request):
     return response
 
 
-def available_language_count(catalog):
-    """Count the verified full catalog used by current extension variants."""
+def available_languages(catalog):
+    """Return sorted verified language codes used by current extension variants."""
     path = catalog.with_name('voices.all.signed.json')
     trust = Path(__file__).resolve().parents[1]/'local_component/call_translator_local/catalog-trust.json'
     try:
         if path.stat().st_size > 1024*1024:
             return None
         payload = verify_catalog(path.read_bytes(), json.loads(trust.read_text(encoding='utf-8')))
-        return len({voice['language'] for voice in payload['voices']
-                    if voice['language'] in CALL_LANGUAGES and voice.get('compatible') is not False})
+        return tuple(sorted({voice['language'] for voice in payload['voices']
+                             if voice['language'] in CALL_LANGUAGES and voice.get('compatible') is not False}))
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def available_language_count(catalog):
+    """Count the verified full catalog used by current extension variants."""
+    codes = available_languages(catalog)
+    return None if codes is None else len(codes)
 
 
 async def asset(request):

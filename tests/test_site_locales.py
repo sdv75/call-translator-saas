@@ -8,7 +8,7 @@ from pathlib import Path
 
 from aiohttp.test_utils import TestClient, TestServer
 
-from server.app import available_language_count, create_app
+from server.app import available_language_count, available_languages, create_app
 from server.config import DEFAULT_CATALOG, Settings
 from server.locales import COPY
 from server.pages import PAGES, render
@@ -63,14 +63,21 @@ class RenderTests(unittest.TestCase):
         self.assertLess(html.index('Собеседнику ничего настраивать не надо'), html.index('<strong>Конфиденциально</strong>'))
         self.assertIn('Стенограммы только на вашем компьютере.', html)
 
-    def test_paid_packages_have_no_payment_action(self):
+    def test_paid_packages_render_prices_and_account_links(self):
         html = render('/pricing', '', 'ru', 29)
         for price in (9, 29, 69):
             self.assertIn(f'<div class="package-price">${price}</div>', html)
-        self.assertEqual(html.count('<button type="button" disabled>Купить</button>'), 3)
+        self.assertEqual(html.count('<a class="button" href="/account?lang=ru">Купить ↗</a>'), 3)
+        self.assertIn('support@calltranslator.net', render('/support', '', 'en'))
+        self.assertIn('14 days', render('/refund', '', 'en'))
 
     def test_language_count_uses_verified_catalog_and_never_guesses(self):
+        codes = available_languages(DEFAULT_CATALOG)
+        self.assertEqual(len(codes), 29)
         self.assertEqual(available_language_count(DEFAULT_CATALOG), 29)
+        self.assertIn('<li>Українська</li>', render('/', '', 'uk', language_codes=codes))
+        self.assertIn('<li>Украинский</li>', render('/', '', 'ru', language_codes=codes))
+        self.assertIn('<li>Ukrainian</li>', render('/', '', 'en', language_codes=codes))
         with tempfile.TemporaryDirectory() as temp:
             source = Path(temp)/'voices.signed.json'
             full = source.with_name('voices.all.signed.json')

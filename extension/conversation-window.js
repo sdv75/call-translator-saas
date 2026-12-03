@@ -18,4 +18,4 @@ request('transcript-destination').then(folder=>{el('transcript-path').textConten
 el('export-metrics').addEventListener('click',CTConversation.exportMetrics);
 chrome.storage.onChanged.addListener((changes,area)=>{if(area!=='session')return;if(changes.callStatus)status(changes.callStatus.newValue);if(changes.liveConversation)CTConversation.render(changes.liveConversation.newValue);});
 CTI18n.onChange(()=>{if(lastCallState)status(lastCallState);CTConversation.refresh();});
-CTI18n.ready.then(()=>Promise.all([request('state').then(data=>CTI18n.setLanguage(data.ui_language)),request('call-state').then(status),request('conversation-state').then(CTConversation.render)])).catch(error=>status({phase:'error',text:CTI18n.t(error.message)}));
+CTI18n.ready.then(()=>Promise.all([request('state').then(data=>{CTI18n.setLanguage(data.ui_language);el('diagnostics').hidden=data.is_owner!==true;}),request('call-state').then(status),request('conversation-state').then(CTConversation.render)])).catch(error=>status({phase:'error',text:CTI18n.t(error.message)}));

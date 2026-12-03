@@ -3,12 +3,12 @@
 set -euo pipefail
 base=/home/projects/call-translator-saas
 service=call-translator-saas.service
-include=/home/web/conf/web/ppsbot.pp.ua/nginx.ssl.conf_call-translator-saas
+include=/home/web/conf/web/calltranslator.net/nginx.ssl.conf_call-translator-saas
 unit=/etc/systemd/system/$service
 release=$(realpath -e -- "${1:?Absolute uploaded release directory required}")
 [[ $(id -u) == 0 && "$release" == "$base/releases/"* ]] || { echo 'Invalid deployment root'; exit 1; }
 [[ -f /etc/call-translator-saas.env && -x "$base/tools/uv" ]] || { echo 'Provision dedicated environment and uv first'; exit 1; }
-grep -Fq '/home/web/conf/web/ppsbot.pp.ua/nginx.ssl.conf_*' /home/web/conf/web/ppsbot.pp.ua/nginx.ssl.conf || { echo 'Required Hestia custom include hook missing; generated config left untouched'; exit 1; }
+grep -Fq '/home/web/conf/web/calltranslator.net/nginx.ssl.conf_*' /home/web/conf/web/calltranslator.net/nginx.ssl.conf || { echo 'Required Hestia custom include hook missing; generated config left untouched'; exit 1; }
 for file in "$include" "$unit"; do
     if [[ -e "$file" ]] && ! head -n 1 "$file" | grep -q '^# Managed by Call Translator SaaS deployment\.$'; then
         echo 'Refusing to replace an unmanaged configuration'; exit 1
@@ -93,14 +93,14 @@ database_may_have_migrated=true
 systemctl restart "$service"
 ready=false
 for _ in $(seq 1 30); do
-    if curl --http1.1 -fsS http://127.0.0.1:5086/call-translator-saas/health >/dev/null; then ready=true; break; fi
+    if curl --http1.1 -fsS http://127.0.0.1:5086/health >/dev/null; then ready=true; break; fi
     sleep 1
 done
 [[ "$ready" == true ]] || { echo 'SaaS readiness failed'; false; }
 systemctl reload nginx
 https_ready=false
 for _ in $(seq 1 30); do
-    if curl --http1.1 -fsS --max-time 5 https://ppsbot.pp.ua/call-translator-saas/health >/dev/null; then https_ready=true; break; fi
+    if curl --http1.1 -fsS --max-time 5 https://calltranslator.net/health >/dev/null; then https_ready=true; break; fi
     sleep 1
 done
 [[ "$https_ready" == true ]] || { echo 'SaaS HTTPS readiness failed'; false; }

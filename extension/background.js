@@ -106,12 +106,12 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       const websiteLanguage=await cabinetLanguage();
       if (service !== CTService.url || !credential) {
         const language=websiteLanguage||(validUILanguage(uiLanguage)?uiLanguage:'uk');
-        await saveUILanguage(language); return {connected:false,ui_language:language};
+        await saveUILanguage(language); return {connected:false,ui_language:language,is_owner:false};
       }
       const account = await api(CTService.url, '/api/account', {headers: {Authorization: 'Bearer '+credential}});
       const language=websiteLanguage||(validUILanguage(account.ui_language)?account.ui_language:validUILanguage(uiLanguage)?uiLanguage:'uk');
       await saveUILanguage(language);
-      return {connected: true, balance_ms: account.balance_ms, active_call: Boolean(account.active_call),ui_language:language};
+      return {connected: true, balance_ms: account.balance_ms, active_call: Boolean(account.active_call),ui_language:language,is_owner:account.is_owner===true};
     }
     if (message.type === 'pair') {
       const service = CTService.url;
