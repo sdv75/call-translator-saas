@@ -67,7 +67,7 @@ class RenderTests(unittest.TestCase):
         html = render('/pricing', '', 'ru', 29)
         for price in (9, 29, 69):
             self.assertIn(f'<div class="package-price">${price}</div>', html)
-        self.assertEqual(html.count('<a class="button" href="/account?lang=ru">Купить ↗</a>'), 3)
+        self.assertEqual(html.count('class="button buy-package"'), 3)
         self.assertIn('support@calltranslator.net', render('/support', '', 'en'))
         self.assertIn('14 days', render('/refund', '', 'en'))
 

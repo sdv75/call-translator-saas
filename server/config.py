@@ -30,6 +30,11 @@ class Settings:
     voice_catalog: Path = DEFAULT_CATALOG
     download_root: Path | None = None
     owner_email: str = field(default='', repr=False)
+    creem_api_key: str = field(default='', repr=False)
+    creem_webhook_secret: str = field(default='', repr=False)
+    creem_product_100: str = ''
+    creem_product_500: str = ''
+    creem_product_1500: str = ''
 
     def __post_init__(self):
         url = urlsplit(self.public_url)
@@ -65,6 +70,23 @@ class Settings:
     @property
     def secure_cookie(self):
         return self.public_url.startswith('https://')
+
+    @property
+    def sales_enabled(self):
+        return bool(self.creem_api_key and self.creem_webhook_secret and
+                    self.creem_product_100 and self.creem_product_500 and self.creem_product_1500)
+
+    @property
+    def creem_api_base(self):
+        return 'https://test-api.creem.io' if self.creem_api_key.startswith('creem_test_') else 'https://api.creem.io'
+
+    @property
+    def creem_packages(self):
+        return {
+            '100': (self.creem_product_100, 900, 100 * 60_000),
+            '500': (self.creem_product_500, 2900, 500 * 60_000),
+            '1500': (self.creem_product_1500, 6900, 1500 * 60_000),
+        }
 
     @classmethod
     def from_env(cls, env_file: Path | None = None):
@@ -102,4 +124,9 @@ class Settings:
             voice_catalog=Path(setting('CT_VOICE_CATALOG', str(DEFAULT_CATALOG))),
             download_root=Path(setting('CT_DOWNLOAD_ROOT')) if setting('CT_DOWNLOAD_ROOT') else None,
             owner_email=setting('CT_OWNER_EMAIL').strip().casefold(),
+            creem_api_key=setting('CT_CREEM_API_KEY', '').strip(),
+            creem_webhook_secret=setting('CT_CREEM_WEBHOOK_SECRET', '').strip(),
+            creem_product_100=setting('CT_CREEM_PRODUCT_100', '').strip(),
+            creem_product_500=setting('CT_CREEM_PRODUCT_500', '').strip(),
+            creem_product_1500=setting('CT_CREEM_PRODUCT_1500', '').strip(),
         )

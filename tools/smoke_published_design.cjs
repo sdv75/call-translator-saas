@@ -30,7 +30,7 @@ async function main() {
         assert.equal(await page.locator('.value-strip>div').last().locator('strong').innerText(), t.confidential);
         await page.goto(base+'/pricing?lang='+language);
         assert.deepEqual(await page.locator('.package-price').allTextContents(), ['$9', '$29', '$69']);
-        assert.equal(await page.locator('.paid-plan a.button').count(), 3);
+        assert.equal(await page.locator('.paid-plan .buy-package').count(), 3);
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       }
     }

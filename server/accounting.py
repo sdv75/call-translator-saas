@@ -93,6 +93,28 @@ class Accounting:
             raise KeyError("Unknown account")
         return row[0]
 
+    def record_payment(self, payment_id: str, account: str, amount_minor: int, currency: str, credited_ms: int) -> bool:
+        """Idempotently record a verified paid order and credit speech milliseconds."""
+        if not payment_id or amount_minor < 0 or credited_ms <= 0 or not currency:
+            raise ValueError("Invalid payment details")
+        with self.transaction():
+            if self.db.execute("SELECT 1 FROM accounts WHERE id=?", (account,)).fetchone() is None:
+                raise KeyError("Unknown account")
+            row = self.db.execute("SELECT status FROM payments WHERE id=?", (payment_id,)).fetchone()
+            if row and row[0] == 'paid':
+                return False
+            now = int(time.time())
+            if row:
+                self.db.execute(
+                    "UPDATE payments SET amount_minor=?, currency=?, credited_ms=?, status='paid' WHERE id=?",
+                    (amount_minor, currency.upper(), credited_ms, payment_id))
+            else:
+                self.db.execute(
+                    "INSERT INTO payments(id, account_id, created_at, amount_minor, currency, credited_ms, status) VALUES (?, ?, ?, ?, ?, ?, 'paid')",
+                    (payment_id, account, now, amount_minor, currency.upper(), credited_ms))
+            self.db.execute("UPDATE accounts SET balance_ms=balance_ms+? WHERE id=?", (credited_ms, account))
+            return True
+
     def start(self, account: str) -> str:
         with self.transaction():
             if self.db.execute("SELECT 1 FROM calls WHERE account_id=? AND state='active'", (account,)).fetchone():

@@ -56,6 +56,9 @@ class AudioClock:
 async def serve_call(request, settings, store, identity, providers):
     if not settings.experimental_audio:
         return web.json_response({'error': 'audio_pipeline_not_ready'}, status=503)
+    origin = request.headers.get('Origin')
+    if origin is not None and origin != settings.origin and not origin.startswith('chrome-extension://'):
+        return web.json_response({'error': 'forbidden_origin'}, status=403)
     socket = web.WebSocketResponse(max_msg_size=4096, heartbeat=10)
     await socket.prepare(request)
     call = None

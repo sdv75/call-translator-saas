@@ -1,5 +1,47 @@
 # Передача контекста: Call Translator SaaS
 
+## 2026-12-04: Security hardening, release 20261204-04
+
+Published https://calltranslator.net with release `20261204-04` (archive `build/vps-release-31.tar.gz`, SHA-256 `5b3b3ef99bcb5fc07601bcae39ac747070865f74857bb236f671ad2e734e2ce1`, installer remains `build/installer-stage-17` / 0.1.14).
+
+Changes following Deep Eye scan triage:
+- `server/app.py`: added `X-Frame-Options: DENY` header in `security` middleware alongside `Content-Security-Policy` `frame-ancestors 'none'`.
+- `server/streaming.py`: `serve_call` now validates `Origin` before `socket.prepare(request)` (allows absent `Origin`, `settings.origin`, or `chrome-extension://*`; rejects other origins with `403 forbidden_origin`).
+- `deploy/nginx.ssl.conf_call-translator-saas`: added `if ($host !~* ^(www\.)?calltranslator\.net$) { return 421; }` to reject unexpected `Host` headers.
+- `tests/test_api.py`, `tests/test_streaming.py`: added assertions for `X-Frame-Options: DENY` and `/ws` `Origin` rejection/allowance.
+- Verified: 106 Python tests OK; VPS deployment `20261204-04` exit 0 (`VERIFIED_FILES 35`, `SaaS release healthy; legacy HTTPS health preserved.`); live HTTPS checks on `https://calltranslator.net` OK (`/health` 200, `X-Frame-Options: DENY` on `/`, `403` on `/ws` with `Origin: https://evil.example`, `wss://calltranslator.net/ws` with extension `Origin` -> `authentication_required`, legacy `/call-translator/health` 200; note `tools.probe_vps_http` still expects `sales_enabled=false`).
+
+## 2026-12-04: Security audit & hardening, release 20261204-03
+
+Published https://calltranslator.net with release `20261204-03` (archive `build/vps-release-30.tar.gz`, SHA-256 `0f30aee7bd1e4c3c3e2e3d66c0865be4c028a4a9366f9a75960549e0ddf8587b`, installer remains `build/installer-stage-17` / 0.1.14).
+
+Changes:
+- `server/app.py`, `deploy/nginx.ssl.conf_call-translator-saas`: `rate_limit()` now keys by `X-Real-IP` when coming from `127.0.0.1`/`::1` and evicts the oldest bucket at 1000 keys instead of blocking new clients; added `rate_limit` to `/api/payments/checkout` and `/download/setup`; cached verified `/api/voices` responses by `(path, mtime_ns, size)`; moved `access_log off;` to `location ^~ /auth/google` while keeping API/webhook logging enabled; added `client_max_body_size 1k;` on `/assets/`, `/download/`, `/auth/google`.
+- `server/payments.py`: reused shared `app[CLIENT_SESSION]` and added `allow_redirects=False` on Creem checkout requests.
+- `extension/background.js`: wrapped `/api/devices/unlink` in `try ... finally` so local credentials are always removed even on `401` or network error (to be included in next installer build).
+- `deploy/call-translator-saas.service`, `.gitignore`: added systemd capability/kernel/SUID hardening and ignored `*.ppk`.
+- `tests/test_payments.py`: added `test_rate_limit_isolates_proxied_client_ips`.
+- Verified: 105 Python tests OK, all `extension/test-*.cjs` suites OK, live `smoke_published_design.cjs`, `smoke_vps_site.cjs`, `/health`, and `/api/voices?scope=all` OK.
+
+## 2026-12-04: Creem Test Mode verified, Ukrainian paid-status fix, release 20261204-02
+
+Published https://calltranslator.net with release `20261204-02` (archive `build/vps-release-29.tar.gz`, SHA-256 `c9b864ed8f597b2898f5c4b658295c463a1f9cd205f3ef4c0e5d256e91a551e8`, installer remains `build/installer-stage-17` / 0.1.14).
+- `server/locales.py`: fixed Ukrainian payment status labels (`paid` and `paid_total`: `Оплачено` -> `Сплачено`, `failed`: `Не оплачено` -> `Не сплачено`).
+- Verified live Creem Test Mode end-to-end on `https://calltranslator.net`: `CT_CREEM_*` test keys configured in `/etc/call-translator-saas.env` (`sales_enabled=true`), user completed test checkout for 100 Speech Minutes (`$9.00 USD`), webhook credited `100:00` to balance and recorded `status='paid'` in `payments`.
+- Verified: 104 Python tests OK.
+
+## 2026-12-04: Creem payment integration (checkout + HMAC-SHA256 webhook), release 20261204-01
+
+Published https://calltranslator.net with release `20261204-01` (archive `build/vps-release-28.tar.gz`, SHA-256 `47940907271553106f646da5be8a7adb8ce9780a019754c2978058d972ff0672`, installer remains `build/installer-stage-17` / 0.1.14). `sales_enabled` remains `false` until `CT_CREEM_*` keys and product IDs are provisioned in `/etc/call-translator-saas.env`.
+
+Changes:
+- `server/config.py`, `.env.example`, `deploy/environment.example`: added `CT_CREEM_API_KEY`, `CT_CREEM_WEBHOOK_SECRET`, `CT_CREEM_PRODUCT_100`, `CT_CREEM_PRODUCT_500`, `CT_CREEM_PRODUCT_1500`; `Settings.sales_enabled` checks all 5 values; `Settings.creem_api_base` selects `https://test-api.creem.io` for `creem_test_*` keys and `https://api.creem.io` for live keys.
+- `server/accounting.py`: added transactional, idempotent `Accounting.record_payment` inserting/updating `payments` (`status='paid'`) and crediting `accounts.balance_ms`.
+- `server/payments.py`, `server/app.py`, `deploy/nginx.ssl.conf_call-translator-saas`: added `POST /api/payments/checkout` (browser session + Origin/CSRF protected) and `POST /api/webhooks/creem` (verifies `creem-signature` HMAC-SHA256 over raw body, handles `checkout.completed` idempotently); raised `client_max_size` / `client_max_body_size` to `64k`.
+- `server/pages.py`, `server/static/site.js`, `server/static/site.css`: wired `.buy-package` buttons on `/pricing` and `#buy-packages` on `/account` (redirects unauthenticated users to Google login, authenticated users to Creem checkout).
+- `tests/test_payments.py`, `tests/test_site_locales.py`, `tools/smoke_published_design.cjs`, `tools/smoke_redesign.cjs`: added Creem checkout/webhook/idempotency unit tests and updated pricing button assertions.
+- Verified: 104 Python tests OK, Chrome `smoke_redesign` OK. No live Creem payment performed yet.
+
 ## 2026-12-03: Updated /install Chrome-close notice, release 20261203-03
 
 Published https://calltranslator.net with release `20261203-03` (archive `build/vps-release-27.tar.gz`, SHA-256 `1c939d5f7e4dadcb2996355f2de9ebe186ab06082f7d5c4799c7256f1661d923`, installer remains `build/installer-stage-17` / 0.1.14).

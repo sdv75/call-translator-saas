@@ -287,6 +287,21 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.app[STORE].balance(self.account), 300000)
             await socket.close()
 
+    async def test_websocket_rejects_untrusted_origin_and_allows_extension_origin(self):
+        for bad_origin in ('https://evil.example', 'null', ''):
+            response = await self.client.get('/ws', headers={
+                'Origin': bad_origin, 'Connection': 'Upgrade', 'Upgrade': 'websocket',
+                'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', 'Sec-WebSocket-Version': '13'})
+            self.assertEqual(response.status, 403)
+            self.assertEqual((await response.json())['error'], 'forbidden_origin')
+        socket = await self.client.ws_connect('/ws', origin='chrome-extension://afdgmhaicjhehhhhlahpeinieglofgml')
+        await socket.send_json({'token': self.token, 'source': 'ru', 'target': 'en'})
+        ready = await socket.receive_json(timeout=5)
+        self.assertEqual(ready['type'], 'ready')
+        await socket.send_json({'type': 'stop'})
+        self.assertEqual((await socket.receive_json(timeout=5))['reason'], 'user_stop')
+        await socket.close()
+
 
 class ClockTests(unittest.TestCase):
     def test_client_cannot_flood_unbounded_audio_time(self):

@@ -6,8 +6,35 @@
   const copy = JSON.parse(el('site-messages').content.textContent);
   const t = (key, values = {}) => copy[key].replace(/\{(\w+)\}/g, (_, name) => values[name]);
   const status = el('account-status');
-  if (!status) return;
   let csrf = '', codeExpiryTimer;
+  const buyStatus = el('buy-status') || el('pricing-status');
+  document.querySelectorAll('.buy-package').forEach(button => button.addEventListener('click', async () => {
+    const buttons = [...document.querySelectorAll('.buy-package')];
+    buttons.forEach(item => { item.disabled = true; });
+    if (buyStatus) buyStatus.textContent = '';
+    try {
+      if (!csrf) {
+        const acc = await fetch(base + '/api/account', {credentials: 'same-origin'});
+        if (acc.status === 401) { location.assign(base + '/auth/google'); return; }
+        if (!acc.ok) throw new Error(t('request_error'));
+        csrf = (await acc.json()).csrf_token;
+      }
+      const response = await fetch(base + '/api/payments/checkout', {
+        method: 'POST', credentials: 'same-origin',
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf},
+        body: JSON.stringify({package: button.dataset.package}),
+      });
+      if (response.status === 401) { location.assign(base + '/auth/google'); return; }
+      if (response.status === 503) throw new Error(t('sales_closed'));
+      if (!response.ok) throw new Error(t('request_error'));
+      const data = await response.json();
+      location.assign(data.checkout_url);
+    } catch (error) {
+      if (buyStatus) buyStatus.textContent = error.message;
+      buttons.forEach(item => { item.disabled = false; });
+    }
+  }));
+  if (!status) return;
   const duration = ms => {
     if (ms == null) return t('not_recorded');
     const seconds = Math.floor(ms / 1000);
@@ -215,6 +242,7 @@
       const data = await response.json(); csrf = data.csrf_token;
       el('installer-download').hidden = !health.installer_available;
       el('installer-status').textContent = t(health.installer_available ? 'installer_ready' : 'installer_unavailable');
+      if (el('buy-packages')) el('buy-packages').hidden = !health.sales_enabled;
       el('balance').textContent = duration(data.balance_ms); el('account-email').textContent = data.email || t('google_connected');
       el('active-call').textContent = t(data.active_call ? 'has_active' : 'no_active');
       el('signed-in').hidden = false; status.textContent = '';

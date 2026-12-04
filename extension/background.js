@@ -125,9 +125,12 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (message.type === 'unlink') {
       await calls.stop('device_unlinked');
       const {service, credential} = await chrome.storage.local.get(['service', 'credential']);
-      if (service === CTService.url && credential) await api(CTService.url, '/api/devices/unlink',
-        {method: 'POST', headers: {Authorization: 'Bearer '+credential}});
-      await chrome.storage.local.remove(['service', 'credential', 'device']);
+      try {
+        if (service === CTService.url && credential) await api(CTService.url, '/api/devices/unlink',
+          {method: 'POST', headers: {Authorization: 'Bearer '+credential}});
+      } finally {
+        await chrome.storage.local.remove(['service', 'credential', 'device']);
+      }
       return {connected: false};
     }
     if (message.type === 'native-status') return nativeStatus();

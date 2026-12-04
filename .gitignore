@@ -5,6 +5,7 @@ connection.json
 **/connection.json
 *.pem
 *.key
+*.ppk
 .venv/
 .venv-*/
 .uv-cache/

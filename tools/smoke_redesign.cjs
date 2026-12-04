@@ -48,7 +48,7 @@ async function main(fixture) {
             if (width === 1440) await screenshot(`build/redesign-install-${language}.png`);
           }
           if (route === '/pricing') {
-            assert.equal(await page.locator('.paid-plan a.button').count(), 3);
+            assert.equal(await page.locator('.paid-plan .buy-package').count(), 3);
             assert.deepEqual(await page.locator('.package-price').allTextContents(), ['$9', '$29', '$69']);
             if (width === 1440) await screenshot(`build/redesign-pricing-${language}.png`);
           }

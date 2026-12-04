@@ -46,6 +46,7 @@ class APITests(unittest.IsolatedAsyncioTestCase):
     async def test_local_pages_assets_and_csp(self):
         response = await self.client.get('/call-translator-saas/account')
         self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers['X-Frame-Options'], 'DENY')
         self.assertIn('script-src \'self\'', response.headers['Content-Security-Policy'])
         self.assertIn('/call-translator-saas/assets/site.js', await response.text())
         response = await self.client.get('/call-translator-saas/assets/site.js')

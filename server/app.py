@@ -22,6 +22,7 @@ from .locales import LANGUAGES as SITE_LANGUAGES
 from local_component.call_translator_local.language_data import CALL_LANGUAGES
 from .downloads import verified_installer
 from . import history as histories
+from .payments import create_creem_checkout, handle_creem_webhook
 from local_component.call_translator_local.catalog import verify as verify_catalog
 
 SETTINGS = web.AppKey('settings', Settings)
@@ -33,6 +34,8 @@ PROVIDERS = web.AppKey('providers', Providers)
 INSTALLER = web.AppKey('installer', Path)
 LANGUAGE_COUNT = web.AppKey('language_count', int)
 LANGUAGE_CODES = web.AppKey('language_codes', tuple)
+CLIENT_SESSION = web.AppKey('client_session', ClientSession)
+VOICE_CACHE = web.AppKey('voice_cache', dict)
 COOKIE = 'ct_session'
 LOGIN_COOKIE = 'ct_login'
 
@@ -55,6 +58,7 @@ async def security(request, handler):
     response.headers['Cache-Control'] = 'no-store'
     response.headers['Referrer-Policy'] = 'no-referrer'
     response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['X-Frame-Options'] = 'DENY'
     response.headers.setdefault('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'")
     return response
 
@@ -75,6 +79,7 @@ async def resources(app):
         app[LANGUAGE_CODES] = available_languages(settings.voice_catalog)
         app[LANGUAGE_COUNT] = None if app[LANGUAGE_CODES] is None else len(app[LANGUAGE_CODES])
         async with ClientSession(timeout=ClientTimeout(total=15)) as session:
+            app[CLIENT_SESSION] = session
             app[OIDC] = GoogleOIDC(settings, session)
             app[PROVIDERS] = Providers(settings, session, Usage(store))
             yield
@@ -101,13 +106,16 @@ def principal(request, *, browser_only=False, mutation=False) -> Principal:
 def rate_limit(request):
     now = time.monotonic()
     limits = request.app[LIMITS]
-    # Trust the socket peer, never an arbitrary X-Forwarded-For value.
+    # Trust X-Real-IP only from the local reverse proxy; never trust arbitrary X-Forwarded-For.
+    peer = request.headers.get('X-Real-IP', '').strip() if request.remote in ('127.0.0.1', '::1') else ''
+    client_ip = peer or request.remote
     for key in list(limits):
         if not limits[key] or limits[key][-1] < now-60:
             del limits[key]
-    key = (request.remote, request.path)
+    key = (client_ip, request.path)
     if key not in limits and len(limits) >= 1000:
-        raise web.HTTPTooManyRequests()
+        oldest = min(limits, key=lambda item: limits[item][-1])
+        del limits[oldest]
     recent = limits[key]
     while recent and recent[0] < now-60:
         recent.popleft()
@@ -118,12 +126,15 @@ def rate_limit(request):
 
 async def health(request):
     request.app[STORE].db.execute('SELECT 1').fetchone()
-    return web.json_response({'status': 'ok', 'audio_enabled': request.app[SETTINGS].experimental_audio, 'sales_enabled': False,
-                              'google_login_configured': bool(request.app[SETTINGS].google_client_id),
+    settings = request.app[SETTINGS]
+    return web.json_response({'status': 'ok', 'audio_enabled': settings.experimental_audio,
+                              'sales_enabled': settings.sales_enabled,
+                              'google_login_configured': bool(settings.google_client_id),
                               'installer_available': INSTALLER in request.app})
 
 
 async def download_setup(request):
+    rate_limit(request)
     principal(request, browser_only=True)
     if INSTALLER not in request.app:
         return error('installer_unavailable', 503)
@@ -266,6 +277,41 @@ async def topups(request):
         return error('invalid_page', 400)
 
 
+async def checkout(request):
+    rate_limit(request)
+    who = principal(request, browser_only=True, mutation=True)
+    settings = request.app[SETTINGS]
+    if not settings.sales_enabled:
+        return error('sales_disabled', 503)
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return error('invalid_json', 400)
+    package = str(body.get('package') or '')
+    if package not in settings.creem_packages:
+        return error('invalid_package', 400)
+    row = request.app[STORE].db.execute('SELECT email FROM accounts WHERE id=?', (who.account,)).fetchone()
+    email = row[0] if row else None
+    try:
+        checkout_url = await create_creem_checkout(request.app[CLIENT_SESSION], settings, who.account, email, package, site_language(request))
+    except ValueError as exc:
+        return error(str(exc), 502)
+    return web.json_response({'checkout_url': checkout_url})
+
+
+async def creem_webhook(request):
+    settings = request.app[SETTINGS]
+    if not settings.creem_webhook_secret:
+        return error('sales_disabled', 503)
+    raw_body = await request.read()
+    signature = request.headers.get('creem-signature', '')
+    try:
+        result = handle_creem_webhook(settings, request.app[STORE], raw_body, signature)
+    except (ValueError, KeyError, json.JSONDecodeError, UnicodeDecodeError):
+        return error('invalid_webhook', 400)
+    return web.json_response(result)
+
+
 async def owner_history(request):
     who = principal(request, browser_only=True)
     store = request.app[STORE]
@@ -328,20 +374,30 @@ async def voice_catalog(request):
     if not path.is_file() or not trust_file.is_file() or path.stat().st_size > 1024*1024:
         return error('voice_catalog_not_configured', 503)
     try:
-        import json
-        raw = path.read_bytes()
-        verify_catalog(raw, json.loads(trust_file.read_text(encoding='utf-8')))
+        stat = path.stat()
+        cache_key = (str(path), stat.st_mtime_ns, stat.st_size)
+        cache = request.app[VOICE_CACHE]
+        raw = cache.get(cache_key)
+        if raw is None:
+            raw = path.read_bytes()
+            verify_catalog(raw, json.loads(trust_file.read_text(encoding='utf-8')))
+            if len(cache) >= 4:
+                cache.clear()
+            cache[cache_key] = raw
     except Exception:
         return error('voice_catalog_unavailable', 503)
     return web.Response(body=raw, content_type='application/json')
 
 
+def site_language(request):
+    language = request.query.get('lang', request.cookies.get('ct_language', 'uk'))
+    return language if language in SITE_LANGUAGES else 'uk'
+
+
 async def page(request):
     prefix = request.app[SETTINGS].prefix
     path = request.path[len(prefix):] or '/'
-    language = request.query.get('lang', request.cookies.get('ct_language', 'uk'))
-    if language not in SITE_LANGUAGES:
-        language = 'uk'
+    language = site_language(request)
     if path == '/account':
         who = request.app[IDENTITY].authenticate(request.cookies.get(COOKIE, ''), 'browser')
         if who:
@@ -383,9 +439,10 @@ async def asset(request):
 
 
 def create_app(settings: Settings | None = None):
-    app = web.Application(middlewares=[security], client_max_size=4096)
+    app = web.Application(middlewares=[security], client_max_size=65536)
     app[SETTINGS] = settings or Settings.from_env()
     app[LIMITS] = defaultdict(deque)
+    app[VOICE_CACHE] = {}
     app.cleanup_ctx.append(resources)
     prefix = app[SETTINGS].prefix
     for path in PAGES:
@@ -397,7 +454,8 @@ def create_app(settings: Settings | None = None):
         ('GET', '/health', health), ('GET', '/auth/google', login),
         ('GET', '/auth/google/callback', callback), ('POST', '/auth/logout', logout),
         ('GET', '/api/account', account), ('GET', '/api/calls', history),
-        ('GET', '/api/topups', topups), ('GET', '/api/owner/{kind}', owner_history),
+        ('GET', '/api/topups', topups), ('POST', '/api/payments/checkout', checkout),
+        ('POST', '/api/webhooks/creem', creem_webhook), ('GET', '/api/owner/{kind}', owner_history),
         ('GET', '/api/owner/users/{account}', owner_user),
         ('GET', '/api/owner/users/{account}/{kind}', owner_user),
         ('POST', '/api/calls', calls_disabled), ('POST', '/api/devices/pair', pair),
