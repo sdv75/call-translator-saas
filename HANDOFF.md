@@ -1,5 +1,11 @@
 # Передача контекста: Call Translator SaaS
 
+## 2026-12-05: Creem Live Mode enabled, test payments cleaned
+
+Switched `/etc/call-translator-saas.env` on VPS from Creem Test Mode to Creem Live Mode (`sales_enabled=true`, verified live product IDs 100/500/1500 at 900/2900/6900 USD via `api.creem.io`).
+- Backed up SQLite DB to `/home/projects/call-translator-saas/backups/before-test-cleanup.sqlite3` and removed the 2 test `creem:` payments (`900` and `2900` minor USD) while subtracting their credited milliseconds from `accounts.balance_ms`.
+- Verified `https://calltranslator.net/health` returns `{"status": "ok", "audio_enabled": true, "sales_enabled": true, ...}`. No live real-money payment performed yet.
+
 ## 2026-12-04: Security hardening, release 20261204-04
 
 Published https://calltranslator.net with release `20261204-04` (archive `build/vps-release-31.tar.gz`, SHA-256 `5b3b3ef99bcb5fc07601bcae39ac747070865f74857bb236f671ad2e734e2ce1`, installer remains `build/installer-stage-17` / 0.1.14).
